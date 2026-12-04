@@ -337,11 +337,25 @@ export const suggestProctorsForExamRoom = (
         (proctorShiftCounts[a.id] || 0) - (proctorShiftCounts[b.id] || 0),
     );
 
-    // 1. Quota IT
+    // 1. Quota IT : priorité aux profils IT dédiés, puis relais par "Administration & IT" en cas de manque
     let itCount = 0;
+    // Passe 1a : profils IT dédiés
     for (let i = 0; i < availableProctors.length && itCount < reqIt; ) {
       const p = availableProctors[i];
-      if ((p.specialty || "").includes("IT")) {
+      const spec = p.specialty || "";
+      if (spec.includes("IT") && !spec.includes("Administration")) {
+        selectedProctorIds.push(p.id);
+        availableProctors.splice(i, 1);
+        itCount++;
+      } else {
+        i++;
+      }
+    }
+    // Passe 1b : relais par les profils Double Rôle "Administration & IT" si le quota IT n'est pas encore atteint
+    for (let i = 0; i < availableProctors.length && itCount < reqIt; ) {
+      const p = availableProctors[i];
+      const spec = p.specialty || "";
+      if (spec.includes("IT") && spec.includes("Administration")) {
         selectedProctorIds.push(p.id);
         availableProctors.splice(i, 1);
         itCount++;
@@ -350,11 +364,23 @@ export const suggestProctorsForExamRoom = (
       }
     }
 
-    // 2. Quota Responsable de Zone
+    // 2. Quota Responsable de Zone : priorité aux Resp. de Zones dédiés, puis relais par "Administration & Resp. de Zones"
     let zoneCount = 0;
     for (let i = 0; i < availableProctors.length && zoneCount < reqZone; ) {
       const p = availableProctors[i];
-      if ((p.specialty || "").includes("Zones")) {
+      const spec = p.specialty || "";
+      if (spec.includes("Zones") && !spec.includes("Administration")) {
+        selectedProctorIds.push(p.id);
+        availableProctors.splice(i, 1);
+        zoneCount++;
+      } else {
+        i++;
+      }
+    }
+    for (let i = 0; i < availableProctors.length && zoneCount < reqZone; ) {
+      const p = availableProctors[i];
+      const spec = p.specialty || "";
+      if (spec.includes("Zones") && spec.includes("Administration")) {
         selectedProctorIds.push(p.id);
         availableProctors.splice(i, 1);
         zoneCount++;
@@ -413,18 +439,36 @@ export const partitionAssignedProctors = (
   const zoneList: Proctor[] = [];
   const admList: Proctor[] = [];
 
-  // 1. Quota IT : ceux dont la spécialité contient "IT"
+  // 1. Quota IT : priorité aux profils IT purs, puis relais par "Administration & IT"
   for (let i = 0; i < remaining.length && itList.length < reqIt; ) {
-    if ((remaining[i].specialty || "").includes("IT")) {
+    const spec = remaining[i].specialty || "";
+    if (spec.includes("IT") && !spec.includes("Administration")) {
+      itList.push(remaining.splice(i, 1)[0]);
+    } else {
+      i++;
+    }
+  }
+  for (let i = 0; i < remaining.length && itList.length < reqIt; ) {
+    const spec = remaining[i].specialty || "";
+    if (spec.includes("IT") && spec.includes("Administration")) {
       itList.push(remaining.splice(i, 1)[0]);
     } else {
       i++;
     }
   }
 
-  // 2. Quota Responsable de Zone : ceux dont la spécialité contient "Zones"
+  // 2. Quota Responsable de Zone : priorité aux profils Zones purs, puis relais par "Administration & Resp. de Zones"
   for (let i = 0; i < remaining.length && zoneList.length < reqZone; ) {
-    if ((remaining[i].specialty || "").includes("Zones")) {
+    const spec = remaining[i].specialty || "";
+    if (spec.includes("Zones") && !spec.includes("Administration")) {
+      zoneList.push(remaining.splice(i, 1)[0]);
+    } else {
+      i++;
+    }
+  }
+  for (let i = 0; i < remaining.length && zoneList.length < reqZone; ) {
+    const spec = remaining[i].specialty || "";
+    if (spec.includes("Zones") && spec.includes("Administration")) {
       zoneList.push(remaining.splice(i, 1)[0]);
     } else {
       i++;
@@ -446,14 +490,18 @@ export const partitionAssignedProctors = (
   }
 
   // 4. Surveillants assignés restants (en cas de dépassement ou d'affectation manuelle) :
-  // Strict cloisonnement : un profil IT reste TOUJOURS IT, il n'est JAMAIS basculé en ADM !
+  // Strict cloisonnement : un profil IT pur reste TOUJOURS IT, un profil Zone pur reste TOUJOURS Zone,
+  // tandis qu'un double rôle (ADM+IT ou ADM+ZONE) excédentaire bascule en ADM si son quota secondaire est déjà plein.
   while (remaining.length > 0) {
     const p = remaining.shift()!;
-    if ((p.specialty || "").includes("IT")) {
+    const spec = p.specialty || "";
+    if (spec.includes("IT") && !spec.includes("Administration")) {
       itList.push(p);
-    } else if (zoneList.length < reqZone && (p.specialty || "").includes("Zones")) {
+    } else if (itList.length < reqIt && spec.includes("IT")) {
+      itList.push(p);
+    } else if (zoneList.length < reqZone && spec.includes("Zones")) {
       zoneList.push(p);
-    } else if ((p.specialty || "").includes("Zones") && !(p.specialty || "").includes("Administration")) {
+    } else if (spec.includes("Zones") && !spec.includes("Administration")) {
       zoneList.push(p);
     } else {
       admList.push(p);

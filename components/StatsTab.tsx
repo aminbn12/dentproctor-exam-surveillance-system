@@ -66,14 +66,17 @@ const StatsTab: React.FC<StatsTabProps> = ({
     const list = (proctors || [])
       .map((p) => {
         const cat = p.specialty || "Administration";
-        const isDual = cat.includes("Administration") && cat.includes("Zones");
-        const tag = isDual
+        const isDualZone = cat.includes("Administration") && cat.includes("Zones");
+        const isDualIt = cat.includes("Administration") && cat.includes("IT");
+        const tag = isDualZone
           ? "ADM+ZONE"
-          : cat === "IT"
-            ? "IT"
-            : cat === "Responsables de Zones"
-              ? "ZONE"
-              : "ADM";
+          : isDualIt
+            ? "ADM+IT"
+            : cat === "IT"
+              ? "IT"
+              : cat === "Responsables de Zones"
+                ? "ZONE"
+                : "ADM";
         const isActive = p.is_active === 1 || (p.is_active as any) === true;
         return {
           id: p.id,

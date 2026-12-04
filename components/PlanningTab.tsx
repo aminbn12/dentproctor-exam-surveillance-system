@@ -12,12 +12,15 @@ import {
   syncWithBackend,
   createAssignmentApi,
   deleteAssignmentApi,
+  createExamApi,
+  deleteExamApi,
   saveHistoryRecordApi,
 } from "../utils/apiIntegration";
 import {
   parseExamsFromExcel,
   downloadExamTemplate,
 } from "../utils/excelExamService";
+import { LOGO_UM6SS_BASE64, LOGO_FACULTE_BASE64 } from "../constants_logos";
 
 interface PlanningTabProps {
   profs: Professor[];
@@ -72,6 +75,23 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [selectedPromoFilter, setSelectedPromoFilter] = useState<string>("all");
 
+  // Titre officiel du planning (enregistré localement pour ne jamais être perdu)
+  const [planningTitle, setPlanningTitle] = useState<string>(() => {
+    return (
+      localStorage.getItem("dentproctor_planning_title") ||
+      "Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026"
+    );
+  });
+
+  const handleTitleChange = (newTitle: string) => {
+    setPlanningTitle(newTitle);
+    try {
+      localStorage.setItem("dentproctor_planning_title", newTitle);
+    } catch (e) {
+      console.warn("Erreur stockage titre planning:", e);
+    }
+  };
+
   const filteredAndSortedExams = useMemo(() => {
     let list = exams.filter((e) => e.date && e.subject);
 
@@ -115,7 +135,7 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
     if (!file || !setExams) return;
 
     try {
-      const result = await parseExamsFromExcel(file, rooms);
+      const result = await parseExamsFromExcel(file, rooms, exams);
       if (result.errors.length > 0) {
         alert("❌ Erreur d'importation :\n" + result.errors.join("\n"));
         return;
@@ -129,8 +149,35 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
         `✅ ${result.exams.length} examen(s) détecté(s) dans le fichier !\n\nVoulez-vous REMPLACER le planning actuel ?\n(Cliquez sur 'Annuler' pour les AJOUTER à la suite de la liste existante)`,
       );
 
-      const updatedExams = replace ? result.exams : [...exams, ...result.exams];
+      let updatedExams = replace ? result.exams : [...exams, ...result.exams];
       setExams(updatedExams);
+
+      // Synchronisation backend propre
+      try {
+        const backend = await syncWithBackend();
+        if (backend?.isBackendAvailable) {
+          if (replace) {
+            for (const oldEx of exams) {
+              if (oldEx.id) {
+                try {
+                  await deleteExamApi(oldEx.id);
+                } catch {}
+              }
+            }
+          }
+          const createdExams: Exam[] = [];
+          for (const ex of result.exams) {
+            const created = await createExamApi(ex);
+            createdExams.push(created);
+          }
+          if (createdExams.length === result.exams.length) {
+            updatedExams = replace ? createdExams : [...exams, ...createdExams];
+            setExams(updatedExams);
+          }
+        }
+      } catch (syncErr) {
+        console.warn("Sync backend après import examens échoué", syncErr);
+      }
 
       const wantAutoFill = window.confirm(
         `🎉 ${result.exams.length} examens importés avec succès !\n\nSouhaitez-vous générer automatiquement les surveillances maintenant ?`,
@@ -349,167 +396,7 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    // Mapping des couleurs Tailwind vers Hexadécimal pour Excel
-    const promoColors: Record<string, string> = {
-      FM6MD1: "#fef9c3", // yellow-100
-      FM6MD2: "#dbeafe", // blue-100
-      FM6MD3: "#dcfce7", // green-100
-      FM6MD4: "#ffe4e6", // rose-100
-      FM6MD5: "#f3e8ff", // purple-100
-    };
-
-    let tableContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta charset="utf-8" />
-        <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Feuil1</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
-        <style>
-          body { font-family: Arial, sans-serif; }
-          table { border-collapse: collapse; width: 100%; }
-          th, td { border: 1px solid #000000; padding: 8px; text-align: left; vertical-align: middle; font-size: 11pt; }
-          th { background-color: #4f46e5; color: white; font-weight: bold; text-align: center; }
-          .centered { text-align: center; }
-        </style>
-      </head>
-      <body>
-        <table>
-           <thead>
-             <tr>
-               <th>Date</th>
-               <th>Heure Début</th>
-               <th>Heure Fin</th>
-               <th>Promo</th>
-               <th>Épreuve</th>
-               <th>Salle</th>
-               <th>Enseignants</th>
-               <th>Résidents</th>
-               <th>Administration</th>
-               <th>EVALBOX / IT</th>
-               <th>Resp. Zones</th>
-             </tr>
-           </thead>
-           <tbody>
-     `;
-
-    const sortedExams = [...exams]
-      .filter((e) => e.date && e.time)
-      .sort(
-        (a, b) =>
-          new Date(`${a.date}T${a.time}`).getTime() -
-          new Date(`${b.date}T${b.time}`).getTime(),
-      );
-
-    const uniqueDates: string[] = [];
-    sortedExams.forEach((e) => {
-      if (e.date && !uniqueDates.includes(e.date)) {
-        uniqueDates.push(e.date);
-      }
-    });
-
-    // Fonction pour calculer l'heure de fin
-    const getEndTime = (time: string, duration: number) => {
-      const [hours, minutes] = time.split(":").map(Number);
-      const totalMinutes = hours * 60 + minutes + duration;
-      const endHours = Math.floor(totalMinutes / 60);
-      const endMinutes = totalMinutes % 60;
-      return `${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}`;
-    };
-
-    sortedExams.forEach((exam) => {
-      const examRooms = exam.roomIds || [];
-      const endTime = getEndTime(exam.time, exam.duration);
-      const dateIdx = uniqueDates.indexOf(exam.date);
-      const dayBg = dateIdx % 2 === 1 ? "#f1f5f9" : "#ffffff";
-      const promoBg = promoColors[exam.promo] || "#ffffff";
-
-      examRooms.forEach((roomId) => {
-        const room = rooms.find((r) => r.id === roomId);
-        if (!room || room.isActive === false) return;
-
-        const assignment = assignments.find(
-          (a) => a.examId === exam.id && a.roomId === roomId,
-        );
-
-        const assignedProfs =
-          (assignment?.profIds ?? [])
-            .map((id) => profs.find((p) => p.id === id))
-            .filter(Boolean)
-            .map((p) => {
-              const rawName = p?.name || "";
-              const cleanName = rawName
-                .replace(/^(Dr\.?\s+|Pr\.?\s+|Prof\.?\s+)/i, "")
-                .trim();
-              const rank = (p?.rank || "").toString().replace(/\.$/, "");
-              const display = rank ? `${rank} ${cleanName}` : cleanName;
-              const promoDigit = (exam.promo || "").match(/\d+$/)?.[0] || (exam.promo || "").replace(/\D/g, "").slice(-1) || exam.promo || "";
-              const respTag = p?.responsiblePromo === exam.promo ? ` (Resp ${promoDigit})` : "";
-              return `${display}${respTag}`;
-            })
-            .join(", ") || "";
-
-        const assignedResidents =
-          (assignment?.residentIds ?? [])
-            .map((id) => residents.find((r) => r.id === id))
-            .filter(Boolean)
-            .map((r) => {
-              const rawName = r?.name || "";
-              // Ajouter "Dr." uniquement si pas déjà présent
-              if (/^(Dr\.?|Doctor)\s+/i.test(rawName)) {
-                return rawName;
-              }
-              return `Dr. ${rawName}`;
-            })
-            .join(", ") || "";
-
-        const assignedProctorObjs = (assignment?.proctorIds ?? [])
-          .map((id) => proctors.find((p) => p.id === id))
-          .filter(Boolean) as Proctor[];
-
-        // Répartition exclusive des surveillants : chacun dans UNE SEULE colonne selon son rôle retenu
-        const { adm: admProctors, it: itProctors, zone: zoneProctors } =
-          partitionAssignedProctors(assignedProctorObjs, room);
-
-        const assignedAdm = admProctors.map((p) => p.name).join(", ");
-        const assignedIt = itProctors.map((p) => p.name).join(", ");
-        const assignedZone = zoneProctors.map((p) => p.name).join(", ");
-
-        tableContent += `
-          <tr>
-            <td class="centered" style="background-color: ${dayBg};">${exam.date}</td>
-            <td class="centered" style="background-color: ${dayBg};">${exam.time}</td>
-            <td class="centered" style="background-color: ${dayBg};">${endTime}</td>
-            <td class="centered" style="font-weight: bold; background-color: ${promoBg};">${exam.promo}</td>
-            <td style="font-weight: bold; background-color: ${promoBg};">${exam.subject}</td>
-            <td class="centered" style="color: #dc2626; font-weight: bold; background-color: ${dayBg};">${room.name}</td>
-            <td style="background-color: ${dayBg};">${assignedProfs}</td>
-            <td style="background-color: ${dayBg};">${assignedResidents}</td>
-            <td style="background-color: ${dayBg};">${assignedAdm}</td>
-            <td style="background-color: ${dayBg};">${assignedIt}</td>
-            <td style="background-color: ${dayBg};">${assignedZone}</td>
-          </tr>
-        `;
-      });
-    });
-
-    tableContent += `
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([tableContent], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Planning_Surveillances_${new Date().toISOString().split("T")[0]}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleExportMacroXlsm = async () => {
+  const buildExportRows = () => {
     const sortedExams = [...exams]
       .filter((e) => e.date && e.time)
       .sort(
@@ -551,8 +438,13 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                 .trim();
               const rank = (p?.rank || "").toString().replace(/\.$/, "");
               const display = rank ? `${rank} ${cleanName}` : cleanName;
-              const promoDigit = (exam.promo || "").match(/\d+$/)?.[0] || (exam.promo || "").replace(/\D/g, "").slice(-1) || exam.promo || "";
-              const respTag = p?.responsiblePromo === exam.promo ? ` (Resp ${promoDigit})` : "";
+              const promoDigit =
+                (exam.promo || "").match(/\d+$/)?.[0] ||
+                (exam.promo || "").replace(/\D/g, "").slice(-1) ||
+                exam.promo ||
+                "";
+              const respTag =
+                p?.responsiblePromo === exam.promo ? ` (Resp ${promoDigit})` : "";
               return `${display}${respTag}`;
             })
             .join(", ") || "";
@@ -591,11 +483,55 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
       });
     });
 
+    return rows;
+  };
+
+  const handleExportExcel = async () => {
+    const rows = buildExportRows();
+    const currentTitle =
+      planningTitle.trim() ||
+      "Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026";
+
+    try {
+      const response = await fetch("/api/exams/export-xlsx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rows,
+          title: currentTitle,
+        }),
+      });
+
+      if (!response.ok) throw new Error("Erreur export Excel (.xlsx)");
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Planning_Surveillances_${new Date().toISOString().split("T")[0]}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Erreur lors de l'export Excel (.xlsx) :", err);
+      alert("Erreur lors de la génération du fichier Excel (.xlsx). Vérifiez que le serveur backend est actif.");
+    }
+  };
+
+  const handleExportMacroXlsm = async () => {
+    const rows = buildExportRows();
+
     try {
       const response = await fetch("/api/exams/export-macro-xlsm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows }),
+        body: JSON.stringify({
+          rows,
+          title:
+            planningTitle.trim() ||
+            "Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026",
+        }),
       });
 
       if (!response.ok) throw new Error("Erreur export macro");
@@ -692,6 +628,49 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
           >
             <ICONS.FileSpreadsheet className="w-4 h-4 text-purple-600" /> Modèle Macro (.xlsm)
           </button>
+        </div>
+      </div>
+
+      {/* Bannière Officielle du Planning avec Logos et Titre Personnalisable */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 transition-all hover:border-indigo-300">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+          {/* Logo Université UM6SS (Gauche) */}
+          <div className="flex items-center justify-center md:justify-start shrink-0">
+            <img
+              src="/assets/logo_um6ss.png"
+              alt="Université Mohammed VI des Sciences et de la Santé"
+              className="h-12 sm:h-14 w-auto object-contain"
+            />
+          </div>
+
+          {/* Champ de Saisie du Titre du Planning (Centre) */}
+          <div className="flex-1 w-full max-w-3xl space-y-1.5 px-2 text-center">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-indigo-700">
+              <ICONS.Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Titre officiel du planning (Extraction Excel)</span>
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                value={planningTitle}
+                onChange={(e) => handleTitleChange(e.target.value)}
+                placeholder="Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026"
+                className="w-full text-center font-black text-slate-800 text-sm sm:text-base bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 rounded-xl px-4 py-2.5 transition-all outline-none shadow-inner"
+              />
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium italic">
+              Ce titre et les deux logos officiels apparaîtront au sommet de vos fichiers Excel exportés.
+            </p>
+          </div>
+
+          {/* Logo Faculté de Médecine Dentaire (Droite) */}
+          <div className="flex items-center justify-center md:justify-end shrink-0">
+            <img
+              src="/assets/logo_faculte.png"
+              alt="Faculté Mohammed VI de Médecine Dentaire"
+              className="h-11 sm:h-13 w-auto object-contain"
+            />
+          </div>
         </div>
       </div>
 
@@ -926,16 +905,21 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                           ))}
                           {absentProctors.map((pr) => {
                             const cat = pr.specialty || "Administration";
-                            const isDual =
+                            const isDualZone =
                               cat.includes("Administration") &&
                               cat.includes("Zones");
-                            const tag = isDual
+                            const isDualIt =
+                              cat.includes("Administration") &&
+                              cat.includes("IT");
+                            const tag = isDualZone
                               ? "ADM+ZONE"
-                              : cat === "IT"
-                                ? "IT"
-                                : cat === "Responsables de Zones"
-                                  ? "ZONE"
-                                  : "ADM";
+                              : isDualIt
+                                ? "ADM+IT"
+                                : cat === "IT"
+                                  ? "IT"
+                                  : cat === "Responsables de Zones"
+                                    ? "ZONE"
+                                    : "ADM";
                             return (
                               <span
                                 key={pr.id}
@@ -1310,16 +1294,21 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                                   <option value="">+ Affecter Surveillant / Support</option>
                                   {availableProctors.map((p) => {
                                     const cat = p.specialty || "Administration";
-                                    const isDual =
+                                    const isDualZone =
                                       cat.includes("Administration") &&
                                       cat.includes("Zones");
-                                    const tag = isDual
+                                    const isDualIt =
+                                      cat.includes("Administration") &&
+                                      cat.includes("IT");
+                                    const tag = isDualZone
                                       ? "[ADM+ZONE]"
-                                      : cat === "IT"
-                                        ? "[IT]"
-                                        : cat === "Responsables de Zones"
-                                          ? "[Zone]"
-                                          : "[ADM]";
+                                      : isDualIt
+                                        ? "[ADM+IT]"
+                                        : cat === "IT"
+                                          ? "[IT]"
+                                          : cat === "Responsables de Zones"
+                                            ? "[Zone]"
+                                            : "[ADM]";
                                     return (
                                       <option key={p.id} value={p.id}>
                                         {tag} {p.name}

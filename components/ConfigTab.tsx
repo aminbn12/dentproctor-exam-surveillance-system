@@ -32,6 +32,9 @@ import {
   downloadExamTemplate,
   exportExamsToExcel,
   parseExamsFromExcel,
+  loadPromoDefaultRooms,
+  savePromoDefaultRooms,
+  PromoDefaultRooms,
 } from "../utils/excelExamService";
 
 export const formatFrenchDateShort = (dateStr: string) => {
@@ -96,6 +99,7 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
   const [searchName, setSearchName] = useState("");
   const [levelFilter, setLevelFilter] = useState<"ALL" | 1 | 2 | 3 | 4>("ALL");
   const [dateMode, setDateMode] = useState<"single" | "range">("single");
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [dateInput, setDateInput] = useState("");
   const [dateEndInput, setDateEndInput] = useState("");
   const [timePreset, setTimePreset] = useState<"full" | "morning" | "afternoon" | "custom">("full");
@@ -108,11 +112,29 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedIds(initialSelectedIds || []);
+      setSelectedDates([]);
+      setDateInput("");
+      setDateEndInput("");
       setSearchName("");
       setLevelFilter("ALL");
       setSuccessMsg(null);
     }
   }, [isOpen, initialSelectedIds]);
+
+  const handleToggleDate = (d: string) => {
+    if (!d) return;
+    setSelectedDates((prev) =>
+      prev.includes(d)
+        ? prev.filter((item) => item !== d)
+        : [...prev, d].sort(),
+    );
+  };
+
+  const handleAddFreeDate = (d: string) => {
+    setDateInput(d);
+    if (!d) return;
+    setSelectedDates((prev) => (prev.includes(d) ? prev : [...prev, d].sort()));
+  };
 
   // Dates uniques d'examens dans la session
   const sessionExamDates = useMemo(() => {
@@ -137,13 +159,17 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
     });
   }, [residents, searchName, levelFilter]);
 
-  // Examens programmés à la date sélectionnée (mode date unique)
+  // Examens programmés à la date sélectionnée (ou dernière date sélectionnée en mode multi-dates)
   const examsOnSelectedDate = useMemo(() => {
-    if (!dateInput) return [];
+    const activeDate =
+      selectedDates.length > 0
+        ? selectedDates[selectedDates.length - 1]
+        : dateInput;
+    if (!activeDate) return [];
     return exams
-      .filter((e) => e.date === dateInput && e.time)
+      .filter((e) => e.date === activeDate && e.time)
       .sort((a, b) => a.time.localeCompare(b.time));
-  }, [dateInput, exams]);
+  }, [selectedDates, dateInput, exams]);
 
   if (!isOpen) return null;
 
@@ -204,11 +230,14 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
 
     let dates: string[] = [];
     if (dateMode === "single") {
-      if (!dateInput) {
-        alert("Veuillez sélectionner une date.");
+      const uniqueDates = Array.from(
+        new Set(selectedDates.length > 0 ? selectedDates : dateInput ? [dateInput] : []),
+      ).sort();
+      if (uniqueDates.length === 0) {
+        alert("Veuillez sélectionner au moins une date.");
         return;
       }
-      dates = [dateInput];
+      dates = uniqueDates;
     } else {
       if (!dateInput || !dateEndInput) {
         alert("Veuillez renseigner la date de début et la date de fin.");
@@ -380,11 +409,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setLevelFilter("ALL")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                      levelFilter === "ALL"
-                        ? "bg-slate-800 text-white shadow-sm"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${levelFilter === "ALL"
+                      ? "bg-slate-800 text-white shadow-sm"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
                   >
                     Tous ({residents.length})
                   </button>
@@ -396,17 +424,16 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                         key={lvl}
                         type="button"
                         onClick={() => setLevelFilter(lvl as any)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
-                          isSel
-                            ? lvl === 1
-                              ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
-                              : lvl === 2
-                                ? "bg-blue-600 border-blue-600 text-white shadow-sm"
-                                : lvl === 3
-                                  ? "bg-purple-600 border-purple-600 text-white shadow-sm"
-                                  : "bg-amber-600 border-amber-600 text-white shadow-sm"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                        }`}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${isSel
+                          ? lvl === 1
+                            ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
+                            : lvl === 2
+                              ? "bg-blue-600 border-blue-600 text-white shadow-sm"
+                              : lvl === 3
+                                ? "bg-purple-600 border-purple-600 text-white shadow-sm"
+                                : "bg-amber-600 border-amber-600 text-white shadow-sm"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                          }`}
                       >
                         R{lvl} ({count})
                       </button>
@@ -452,17 +479,16 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                         <div
                           key={r.id}
                           onClick={() => handleToggleResident(r.id)}
-                          className={`flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-indigo-50/80 border-indigo-200 text-indigo-950 shadow-sm"
-                              : "bg-white border-slate-200/70 hover:bg-slate-100/60 text-slate-700"
-                          }`}
+                          className={`flex items-center justify-between p-2 rounded-xl border transition-all cursor-pointer ${isSelected
+                            ? "bg-indigo-50/80 border-indigo-200 text-indigo-950 shadow-sm"
+                            : "bg-white border-slate-200/70 hover:bg-slate-100/60 text-slate-700"
+                            }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
                               checked={isSelected}
-                              onChange={() => {}} // géré par clic sur la ligne
+                              onChange={() => { }} // géré par clic sur la ligne
                               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer w-4 h-4 shrink-0"
                             />
                             <div className="min-w-0">
@@ -476,15 +502,14 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0 ml-2">
                             <span
-                              className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${
-                                r.level === 1
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : r.level === 2
-                                    ? "bg-blue-50 text-blue-700 border-blue-200"
-                                    : r.level === 3
-                                      ? "bg-purple-50 text-purple-700 border-purple-200"
-                                      : "bg-amber-50 text-amber-700 border-amber-200"
-                              }`}
+                              className={`text-[10px] font-black px-1.5 py-0.5 rounded border ${r.level === 1
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : r.level === 2
+                                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                                  : r.level === 3
+                                    ? "bg-purple-50 text-purple-700 border-purple-200"
+                                    : "bg-amber-50 text-amber-700 border-amber-200"
+                                }`}
                             >
                               R{r.level}
                             </span>
@@ -520,22 +545,20 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setDateMode("single")}
-                      className={`px-2.5 py-1 rounded-md transition-all ${
-                        dateMode === "single"
-                          ? "bg-white text-indigo-700 shadow-sm font-black"
-                          : "text-slate-500 hover:text-slate-700"
-                      }`}
+                      className={`px-2.5 py-1 rounded-md transition-all ${dateMode === "single"
+                        ? "bg-white text-indigo-700 shadow-sm font-black"
+                        : "text-slate-500 hover:text-slate-700"
+                        }`}
                     >
                       Date unique
                     </button>
                     <button
                       type="button"
                       onClick={() => setDateMode("range")}
-                      className={`px-2.5 py-1 rounded-md transition-all ${
-                        dateMode === "range"
-                          ? "bg-white text-indigo-700 shadow-sm font-black"
-                          : "text-slate-500 hover:text-slate-700"
-                      }`}
+                      className={`px-2.5 py-1 rounded-md transition-all ${dateMode === "range"
+                        ? "bg-white text-indigo-700 shadow-sm font-black"
+                        : "text-slate-500 hover:text-slate-700"
+                        }`}
                     >
                       Période (Du... Au...)
                     </button>
@@ -544,30 +567,31 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
 
                 {dateMode === "single" ? (
                   <div className="space-y-2">
-                    {sessionExamDates.length > 0 && (
+                    {(sessionExamDates.length > 0 || selectedDates.length > 0) && (
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
                           Jours d'examens (1-clic) :
                         </span>
                         <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto pr-1">
-                          {sessionExamDates.map((d) => {
-                            const isSelected = dateInput === d;
-                            return (
-                              <button
-                                key={d}
-                                type="button"
-                                onClick={() => setDateInput(d)}
-                                className={`text-xs px-2.5 py-1 rounded-lg border font-bold transition-all flex items-center gap-1.5 ${
-                                  isSelected
+                          {Array.from(new Set([...sessionExamDates, ...selectedDates]))
+                            .sort()
+                            .map((d) => {
+                              const isSelected = selectedDates.includes(d);
+                              return (
+                                <button
+                                  key={d}
+                                  type="button"
+                                  onClick={() => handleToggleDate(d)}
+                                  className={`text-xs px-2.5 py-1 rounded-lg border font-bold transition-all flex items-center gap-1.5 ${isSelected
                                     ? "bg-indigo-600 border-indigo-600 text-white shadow-sm ring-2 ring-indigo-200"
                                     : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-                                }`}
-                              >
-                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                                <span>{formatFrenchDateShort(d)}</span>
-                              </button>
-                            );
-                          })}
+                                    }`}
+                                >
+                                  {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                  <span>{formatFrenchDateShort(d)}</span>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
                     )}
@@ -578,7 +602,7 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                       <input
                         type="date"
                         value={dateInput}
-                        onChange={(e) => setDateInput(e.target.value)}
+                        onChange={(e) => handleAddFreeDate(e.target.value)}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
                       />
                     </div>
@@ -629,11 +653,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSelectPreset("full")}
-                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      timePreset === "full"
-                        ? "bg-indigo-600 border-indigo-600 text-white shadow-md font-black"
-                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                    }`}
+                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${timePreset === "full"
+                      ? "bg-indigo-600 border-indigo-600 text-white shadow-md font-black"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                      }`}
                   >
                     <span className="text-sm">🌕</span>
                     <span className="text-xs">Journée</span>
@@ -642,11 +665,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSelectPreset("morning")}
-                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      timePreset === "morning"
-                        ? "bg-amber-500 border-amber-500 text-white shadow-md font-black"
-                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                    }`}
+                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${timePreset === "morning"
+                      ? "bg-amber-500 border-amber-500 text-white shadow-md font-black"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                      }`}
                   >
                     <Sun className={`w-3.5 h-3.5 ${timePreset === "morning" ? "text-white" : "text-amber-500"}`} />
                     <span className="text-xs">Matin</span>
@@ -656,11 +678,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSelectPreset("afternoon")}
-                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      timePreset === "afternoon"
-                        ? "bg-blue-600 border-blue-600 text-white shadow-md font-black"
-                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                    }`}
+                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${timePreset === "afternoon"
+                      ? "bg-blue-600 border-blue-600 text-white shadow-md font-black"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                      }`}
                   >
                     <Moon className={`w-3.5 h-3.5 ${timePreset === "afternoon" ? "text-white" : "text-blue-500"}`} />
                     <span className="text-xs">A.-midi</span>
@@ -670,11 +691,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSelectPreset("custom")}
-                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      timePreset === "custom"
-                        ? "bg-purple-600 border-purple-600 text-white shadow-md font-black"
-                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                    }`}
+                    className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${timePreset === "custom"
+                      ? "bg-purple-600 border-purple-600 text-white shadow-md font-black"
+                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                      }`}
                   >
                     <span className="text-sm">⏱️</span>
                     <span className="text-xs">Libre</span>
@@ -701,11 +721,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                             key={ex.id}
                             type="button"
                             onClick={() => handleSelectExamSlot(ex)}
-                            className={`text-[11px] px-2 py-1 rounded-lg border font-bold transition-all text-left ${
-                              isMatching
-                                ? "bg-amber-600 border-amber-600 text-white shadow-sm"
-                                : "bg-white border-amber-200 text-amber-950 hover:bg-amber-100/60"
-                            }`}
+                            className={`text-[11px] px-2 py-1 rounded-lg border font-bold transition-all text-left ${isMatching
+                              ? "bg-amber-600 border-amber-600 text-white shadow-sm"
+                              : "bg-white border-amber-200 text-amber-950 hover:bg-amber-100/60"
+                              }`}
                           >
                             <span className="font-black">{ex.time} → {endStr}</span>
                             <span className="ml-1 text-[9px] opacity-80">({ex.promo} {ex.subject})</span>
@@ -748,11 +767,10 @@ const BulkResidentAbsenceModal: React.FC<BulkResidentAbsenceModalProps> = ({
                   type="button"
                   disabled={isApplying || selectedIds.length === 0}
                   onClick={handleApply}
-                  className={`w-full mt-3 py-3 rounded-xl font-black text-xs uppercase tracking-wider shadow-md transition-all flex items-center justify-center gap-2 ${
-                    isApplying || selectedIds.length === 0
-                      ? "bg-slate-200 text-slate-400 cursor-not-allowed"
-                      : "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-amber-500/25 active:scale-[0.98]"
-                  }`}
+                  className={`w-full mt-3 py-3 rounded-xl font-black text-xs uppercase tracking-wider shadow-md transition-all flex items-center justify-center gap-2 ${isApplying || selectedIds.length === 0
+                    ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                    : "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-amber-500/25 active:scale-[0.98]"
+                    }`}
                 >
                   {isApplying ? (
                     <span>Enregistrement en cours...</span>
@@ -831,6 +849,127 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
   const [roomSearch, setRoomSearch] = useState<string>("");
   const [roomStatusFilter, setRoomStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [examSearch, setExamSearch] = useState<string>("");
+  const [examTitleSize, setExamTitleSize] = useState<"compact" | "normal" | "large">(() => {
+    try {
+      const saved = localStorage.getItem("dentproctor_exam_title_size");
+      if (saved === "compact" || saved === "normal" || saved === "large") return saved;
+    } catch { }
+    return "compact";
+  });
+  const [promoDefaultRooms, setPromoDefaultRooms] = useState<PromoDefaultRooms>(() =>
+    loadPromoDefaultRooms(),
+  );
+  const [showPromoRoomsPanel, setShowPromoRoomsPanel] = useState<boolean>(true);
+  const [isApplyingPromoRooms, setIsApplyingPromoRooms] = useState<boolean>(false);
+  const [isDeletingAllExams, setIsDeletingAllExams] = useState<boolean>(false);
+
+  const handleChangeExamTitleSize = (size: "compact" | "normal" | "large") => {
+    setExamTitleSize(size);
+    try {
+      localStorage.setItem("dentproctor_exam_title_size", size);
+    } catch { }
+  };
+
+  const togglePromoDefaultRoom = (promo: Promo, roomId: string) => {
+    setPromoDefaultRooms((prev) => {
+      const current = prev[promo] || [];
+      const exists = current.includes(roomId);
+      const nextIds = exists
+        ? current.filter((id) => id !== roomId)
+        : [...current, roomId];
+      const updated: PromoDefaultRooms = { ...prev, [promo]: nextIds };
+      savePromoDefaultRooms(updated);
+      return updated;
+    });
+  };
+
+  const applyDefaultRoomsToPromo = async (targetPromo: Promo | "ALL") => {
+    const promosToApply: Promo[] =
+      targetPromo === "ALL"
+        ? PROMOS.filter((p) => (promoDefaultRooms[p] || []).length > 0)
+        : [targetPromo];
+
+    if (promosToApply.length === 0) {
+      alert("⚠️ Sélectionnez d'abord au moins une salle pour une promotion.");
+      return;
+    }
+
+    if (
+      targetPromo !== "ALL" &&
+      (promoDefaultRooms[targetPromo] || []).length === 0
+    ) {
+      alert(
+        `⚠️ Sélectionnez d'abord au moins une salle par défaut pour ${targetPromo}.`,
+      );
+      return;
+    }
+
+    const matchingExams = exams.filter((ex) => promosToApply.includes(ex.promo));
+    if (matchingExams.length === 0) {
+      alert(
+        targetPromo === "ALL"
+          ? "✅ Salles par défaut enregistrées ! Elles s'appliqueront automatiquement dès votre prochain import Excel."
+          : `✅ Salles par défaut enregistrées pour ${targetPromo} ! Aucune épreuve existante pour cette promo actuellement, mais elles s'appliqueront au prochain import Excel.`,
+      );
+      return;
+    }
+
+    setIsApplyingPromoRooms(true);
+    try {
+      const updatedExams = exams.map((ex) => {
+        if (!promosToApply.includes(ex.promo)) return ex;
+        const targetRoomIds = promoDefaultRooms[ex.promo] || [];
+        return { ...ex, roomIds: [...targetRoomIds] };
+      });
+      setExams(updatedExams);
+
+      try {
+        const backend = await syncWithBackend();
+        if (backend?.isBackendAvailable) {
+          for (const ex of matchingExams) {
+            const targetRoomIds = promoDefaultRooms[ex.promo] || [];
+            await updateExamApi(ex.id, { roomIds: targetRoomIds });
+          }
+        }
+      } catch (err) {
+        console.warn("Sync backend attribution salles en masse échouée", err);
+      }
+
+      alert(
+        `✅ Salles appliquées avec succès sur ${matchingExams.length} épreuve(s) (${promosToApply.join(", ")}) !\nCes réglages s'appliqueront aussi automatiquement à vos prochains imports Excel.`,
+      );
+    } finally {
+      setIsApplyingPromoRooms(false);
+    }
+  };
+
+  const handleDeleteAllExams = async () => {
+    if (exams.length === 0) return;
+    const confirmed = window.confirm(
+      `⚠️ ATTENTION : Voulez-vous vraiment supprimer TOUTES les ${exams.length} épreuves programmées ?\n\nCette action videra complètement la liste des examens.`,
+    );
+    if (!confirmed) return;
+
+    setIsDeletingAllExams(true);
+    const examsToDelete = [...exams];
+    setExams([]);
+    try {
+      const backend = await syncWithBackend();
+      if (backend?.isBackendAvailable) {
+        for (const ex of examsToDelete) {
+          if (ex.id) {
+            try {
+              await deleteExamApi(ex.id);
+            } catch { }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("Suppression globale backend échouée", err);
+    } finally {
+      setIsDeletingAllExams(false);
+    }
+  };
 
   const displayedProctors = useMemo(() => {
     return proctors.filter((p) => {
@@ -838,11 +977,13 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
       if (proctorCategoryFilter === "Administration") {
         if (spec !== "Administration") return false;
       } else if (proctorCategoryFilter === "IT") {
-        if (!spec.includes("IT")) return false;
+        if (spec !== "IT") return false;
       } else if (proctorCategoryFilter === "Responsables de Zones") {
-        if (!spec.includes("Zones")) return false;
+        if (spec !== "Responsables de Zones") return false;
       } else if (proctorCategoryFilter === "Administration & Resp. de Zones") {
         if (!spec.includes("Administration") || !spec.includes("Zones")) return false;
+      } else if (proctorCategoryFilter === "Administration & IT") {
+        if (!spec.includes("Administration") || !spec.includes("IT")) return false;
       }
       const isActive = p.is_active === 1 || (p.is_active as any) === true;
       if (proctorStatusFilter === "ACTIVE" && !isActive) return false;
@@ -930,6 +1071,7 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
   }, [exams, examSearch]);
   const [editingAbsenceId, setEditingAbsenceId] = useState<string | null>(null);
   const [absenceDateMode, setAbsenceDateMode] = useState<"single" | "range">("single");
+  const [absenceSelectedDates, setAbsenceSelectedDates] = useState<string[]>([]);
   const [absenceDateInput, setAbsenceDateInput] = useState("");
   const [absenceDateEndInput, setAbsenceDateEndInput] = useState("");
   const [absenceTimePreset, setAbsenceTimePreset] = useState<"full" | "morning" | "afternoon" | "custom">("full");
@@ -965,7 +1107,12 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
     if (!file) return;
 
     try {
-      const result = await parseExamsFromExcel(file, rooms);
+      const result = await parseExamsFromExcel(
+        file,
+        rooms,
+        exams,
+        promoDefaultRooms,
+      );
       if (result.errors.length > 0) {
         alert("❌ Erreur d'importation :\n" + result.errors.join("\n"));
         return;
@@ -980,15 +1127,30 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
         `✅ ${result.exams.length} examen(s) détecté(s) !\n\nVoulez-vous REMPLACER la liste actuelle ?\n(Cliquez 'Annuler' pour les AJOUTER à la suite des examens existants)`,
       );
 
-      const updatedExams = replace ? result.exams : [...exams, ...result.exams];
-      setExams(updatedExams);
+      let finalExams = replace ? result.exams : [...exams, ...result.exams];
+      setExams(finalExams);
 
-      // Sauvegarde backend si disponible
+      // Sauvegarde backend si disponible (suppression propre des anciens examens si remplacement)
       try {
         const backend = await syncWithBackend();
         if (backend?.isBackendAvailable) {
+          if (replace) {
+            for (const oldEx of exams) {
+              if (oldEx.id) {
+                try {
+                  await deleteExamApi(oldEx.id);
+                } catch { }
+              }
+            }
+          }
+          const createdExams: Exam[] = [];
           for (const ex of result.exams) {
-            await createExamApi(ex);
+            const created = await createExamApi(ex);
+            createdExams.push(created);
+          }
+          if (createdExams.length === result.exams.length) {
+            finalExams = replace ? createdExams : [...exams, ...createdExams];
+            setExams(finalExams);
           }
         }
       } catch (err) {
@@ -2066,13 +2228,34 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
 
     if (!person) return null;
 
-    // Examens programmés à la date sélectionnée
+    // Examens programmés à la date sélectionnée (ou dernière date cochée en mode multi-dates)
     const examsOnSelectedDate = useMemo(() => {
-      if (!absenceDateInput) return [];
+      const activeDate =
+        absenceSelectedDates.length > 0
+          ? absenceSelectedDates[absenceSelectedDates.length - 1]
+          : absenceDateInput;
+      if (!activeDate) return [];
       return exams
-        .filter((e) => e.date === absenceDateInput && e.time)
+        .filter((e) => e.date === activeDate && e.time)
         .sort((a, b) => a.time.localeCompare(b.time));
-    }, [absenceDateInput]);
+    }, [absenceSelectedDates, absenceDateInput]);
+
+    const handleToggleAbsenceDate = (d: string) => {
+      if (!d) return;
+      setAbsenceSelectedDates((prev) =>
+        prev.includes(d)
+          ? prev.filter((item) => item !== d)
+          : [...prev, d].sort(),
+      );
+    };
+
+    const handleAddFreeAbsenceDate = (d: string) => {
+      setAbsenceDateInput(d);
+      if (!d) return;
+      setAbsenceSelectedDates((prev) =>
+        prev.includes(d) ? prev : [...prev, d].sort(),
+      );
+    };
 
     const handleSelectPreset = (preset: "full" | "morning" | "afternoon" | "custom") => {
       setAbsenceTimePreset(preset);
@@ -2105,6 +2288,7 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
     const handleClose = () => {
       setEditingAbsenceId(null);
       setAbsenceDateMode("single");
+      setAbsenceSelectedDates([]);
       setAbsenceDateInput("");
       setAbsenceDateEndInput("");
       setAbsenceTimePreset("full");
@@ -2115,17 +2299,28 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
 
     const handleAdd = () => {
       if (absenceDateMode === "single") {
-        if (!absenceDateInput) {
-          alert("Veuillez sélectionner une date.");
+        const uniqueDates: string[] = Array.from(
+          new Set<string>(
+            absenceSelectedDates.length > 0
+              ? absenceSelectedDates
+              : absenceDateInput
+                ? [absenceDateInput]
+                : [],
+          ),
+        ).sort();
+        if (uniqueDates.length === 0) {
+          alert("Veuillez sélectionner au moins une date.");
           return;
         }
-        addAbsence(
+        addAbsencesBatch(
           person.id,
-          absenceDateInput,
+          uniqueDates,
           absenceIsPartial,
           absenceIsPartial ? absenceStartTime : undefined,
           absenceIsPartial ? absenceEndTime : undefined,
         );
+        setAbsenceSelectedDates([]);
+        setAbsenceDateInput("");
       } else {
         if (!absenceDateInput || !absenceDateEndInput) {
           alert("Veuillez renseigner la date de début et la date de fin.");
@@ -2235,55 +2430,60 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setAbsenceDateMode("single")}
-                    className={`px-2.5 py-1 rounded-md transition-all ${
-                      absenceDateMode === "single"
-                        ? "bg-white text-indigo-700 shadow-sm font-black"
-                        : "text-slate-500 hover:text-slate-700"
-                    }`}
+                    className={`px-2.5 py-1 rounded-md transition-all ${absenceDateMode === "single"
+                      ? "bg-white text-indigo-700 shadow-sm font-black"
+                      : "text-slate-500 hover:text-slate-700"
+                      }`}
                   >
                     Date unique
                   </button>
                   <button
                     type="button"
                     onClick={() => setAbsenceDateMode("range")}
-                    className={`px-2.5 py-1 rounded-md transition-all ${
-                      absenceDateMode === "range"
-                        ? "bg-white text-indigo-700 shadow-sm font-black"
-                        : "text-slate-500 hover:text-slate-700"
-                    }`}
+                    className={`px-2.5 py-1 rounded-md transition-all ${absenceDateMode === "range"
+                      ? "bg-white text-indigo-700 shadow-sm font-black"
+                      : "text-slate-500 hover:text-slate-700"
+                      }`}
                   >
                     Période (Du... Au...)
                   </button>
                 </div>
               </div>
 
-              {/* Mode Date Unique : Puces 1-clic des dates d'examen */}
+              {/* Mode Date Unique : Puces 1-clic des dates d'examen (sélection simple ou multiple) */}
               {absenceDateMode === "single" ? (
                 <div className="space-y-2">
-                  {sessionExamDates.length > 0 && (
+                  {(sessionExamDates.length > 0 || absenceSelectedDates.length > 0) && (
                     <div>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
                         Jours d'examens planifiés (1-clic) :
                       </span>
                       <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
-                        {sessionExamDates.map((d) => {
-                          const isSelected = absenceDateInput === d;
-                          return (
-                            <button
-                              key={d}
-                              type="button"
-                              onClick={() => setAbsenceDateInput(d)}
-                              className={`text-xs px-2.5 py-1.5 rounded-lg border font-bold transition-all flex items-center gap-1.5 ${
-                                isSelected
-                                  ? "bg-indigo-600 border-indigo-600 text-white shadow-sm ring-2 ring-indigo-200"
-                                  : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-300"
-                              }`}
-                            >
-                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                              <span>{formatFrenchDateShort(d)}</span>
-                            </button>
-                          );
-                        })}
+                        {Array.from(
+                          new Set<string>([
+                            ...sessionExamDates,
+                            ...absenceSelectedDates,
+                          ]),
+                        )
+                          .sort()
+                          .map((d) => {
+                            const isSelected = absenceSelectedDates.includes(d);
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                onClick={() => handleToggleAbsenceDate(d)}
+                                className={`text-xs px-2.5 py-1.5 rounded-lg border font-bold transition-all flex items-center gap-1.5 ${
+                                  isSelected
+                                    ? "bg-indigo-600 border-indigo-600 text-white shadow-sm ring-2 ring-indigo-200"
+                                    : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-300"
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                <span>{formatFrenchDateShort(d)}</span>
+                              </button>
+                            );
+                          })}
                       </div>
                     </div>
                   )}
@@ -2296,7 +2496,7 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                     <input
                       type="date"
                       value={absenceDateInput}
-                      onChange={(e) => setAbsenceDateInput(e.target.value)}
+                      onChange={(e) => handleAddFreeAbsenceDate(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-sm font-bold focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
                     />
                   </div>
@@ -2349,11 +2549,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectPreset("full")}
-                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                    absenceTimePreset === "full"
-                      ? "bg-indigo-600 border-indigo-600 text-white shadow-md ring-2 ring-indigo-200 font-black"
-                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                  }`}
+                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${absenceTimePreset === "full"
+                    ? "bg-indigo-600 border-indigo-600 text-white shadow-md ring-2 ring-indigo-200 font-black"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                    }`}
                 >
                   <span className="text-sm">🌕</span>
                   <span className="text-xs">Toute la journée</span>
@@ -2362,11 +2561,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectPreset("morning")}
-                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                    absenceTimePreset === "morning"
-                      ? "bg-amber-500 border-amber-500 text-white shadow-md ring-2 ring-amber-200 font-black"
-                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                  }`}
+                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${absenceTimePreset === "morning"
+                    ? "bg-amber-500 border-amber-500 text-white shadow-md ring-2 ring-amber-200 font-black"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                    }`}
                 >
                   <Sun className={`w-4 h-4 ${absenceTimePreset === "morning" ? "text-white" : "text-amber-500"}`} />
                   <span className="text-xs">Matinée</span>
@@ -2376,11 +2574,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectPreset("afternoon")}
-                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                    absenceTimePreset === "afternoon"
-                      ? "bg-blue-600 border-blue-600 text-white shadow-md ring-2 ring-blue-200 font-black"
-                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                  }`}
+                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${absenceTimePreset === "afternoon"
+                    ? "bg-blue-600 border-blue-600 text-white shadow-md ring-2 ring-blue-200 font-black"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                    }`}
                 >
                   <Moon className={`w-4 h-4 ${absenceTimePreset === "afternoon" ? "text-white" : "text-blue-500"}`} />
                   <span className="text-xs">Après-midi</span>
@@ -2390,11 +2587,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectPreset("custom")}
-                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                    absenceTimePreset === "custom"
-                      ? "bg-purple-600 border-purple-600 text-white shadow-md ring-2 ring-purple-200 font-black"
-                      : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
-                  }`}
+                  className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${absenceTimePreset === "custom"
+                    ? "bg-purple-600 border-purple-600 text-white shadow-md ring-2 ring-purple-200 font-black"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100 font-bold"
+                    }`}
                 >
                   <span className="text-sm">⏱️</span>
                   <span className="text-xs">Sur mesure</span>
@@ -2421,11 +2617,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                           key={ex.id}
                           type="button"
                           onClick={() => handleSelectExamSlot(ex)}
-                          className={`text-xs px-2.5 py-1.5 rounded-lg border font-bold transition-all text-left ${
-                            isMatching
-                              ? "bg-amber-600 border-amber-600 text-white shadow-sm ring-2 ring-amber-200"
-                              : "bg-white border-amber-200 text-amber-950 hover:bg-amber-100/60"
-                          }`}
+                          className={`text-xs px-2.5 py-1.5 rounded-lg border font-bold transition-all text-left ${isMatching
+                            ? "bg-amber-600 border-amber-600 text-white shadow-sm ring-2 ring-amber-200"
+                            : "bg-white border-amber-200 text-amber-950 hover:bg-amber-100/60"
+                            }`}
                         >
                           <span className="font-black">{ex.time} → {endStr}</span>
                           <span className={`ml-1.5 text-[10px] ${isMatching ? "text-amber-100" : "text-amber-800"}`}>
@@ -2509,15 +2704,14 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                       >
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                              isFull
-                                ? "bg-indigo-50 text-indigo-600"
-                                : isMorning
-                                  ? "bg-amber-50 text-amber-600"
-                                  : isAfternoon
-                                    ? "bg-blue-50 text-blue-600"
-                                    : "bg-purple-50 text-purple-600"
-                            }`}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isFull
+                              ? "bg-indigo-50 text-indigo-600"
+                              : isMorning
+                                ? "bg-amber-50 text-amber-600"
+                                : isAfternoon
+                                  ? "bg-blue-50 text-blue-600"
+                                  : "bg-purple-50 text-purple-600"
+                              }`}
                           >
                             {isFull ? (
                               <CalendarDays className="w-4 h-4" />
@@ -2534,15 +2728,14 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                               {formatFrenchDateShort(absence.date)}
                             </span>
                             <span
-                              className={`inline-block text-[10px] font-black px-2 py-0.5 rounded-md border mt-0.5 ${
-                                isFull
-                                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                                  : isMorning
-                                    ? "bg-amber-50 text-amber-700 border-amber-200"
-                                    : isAfternoon
-                                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                                      : "bg-purple-50 text-purple-700 border-purple-200"
-                              }`}
+                              className={`inline-block text-[10px] font-black px-2 py-0.5 rounded-md border mt-0.5 ${isFull
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : isMorning
+                                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                                  : isAfternoon
+                                    ? "bg-blue-50 text-blue-700 border-blue-200"
+                                    : "bg-purple-50 text-purple-700 border-purple-200"
+                                }`}
                             >
                               {isFull
                                 ? "Journée entière"
@@ -2678,12 +2871,12 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
     // Matières non encore attribuées de la promo dont l'enseignant est responsable
     const unaddedPromoSubjects = prof.responsiblePromo
       ? planningSubjects
-          .filter(
-            (item) =>
-              item.promos.includes(prof.responsiblePromo!) &&
-              !currentSubjectLowerSet.has(item.name.trim().toLowerCase()),
-          )
-          .map((item) => item.name)
+        .filter(
+          (item) =>
+            item.promos.includes(prof.responsiblePromo!) &&
+            !currentSubjectLowerSet.has(item.name.trim().toLowerCase()),
+        )
+        .map((item) => item.name)
       : [];
 
     const handleAddSubject = () => {
@@ -2801,11 +2994,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                       <button
                         type="button"
                         onClick={() => setSelectedPromoFilter("ALL")}
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${
-                          selectedPromoFilter === "ALL"
-                            ? "bg-slate-800 text-white shadow-sm"
-                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                        }`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${selectedPromoFilter === "ALL"
+                          ? "bg-slate-800 text-white shadow-sm"
+                          : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                          }`}
                       >
                         Toutes
                       </button>
@@ -2814,11 +3006,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                           key={pr}
                           type="button"
                           onClick={() => setSelectedPromoFilter(pr)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${
-                            selectedPromoFilter === pr
-                              ? "bg-emerald-600 text-white shadow-sm"
-                              : "bg-white text-slate-600 border border-slate-200 hover:bg-emerald-50 hover:text-emerald-700"
-                          }`}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all ${selectedPromoFilter === pr
+                            ? "bg-emerald-600 text-white shadow-sm"
+                            : "bg-white text-slate-600 border border-slate-200 hover:bg-emerald-50 hover:text-emerald-700"
+                            }`}
                         >
                           {pr}
                           {prof.responsiblePromo === pr && " ★"}
@@ -2854,22 +3045,20 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                         key={item.name}
                         type="button"
                         onClick={() => addSubject(prof.id, item.name)}
-                        className={`group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all text-left shadow-sm active:scale-95 ${
-                          isProfPromo
-                            ? "bg-emerald-50 hover:bg-emerald-600 border-emerald-300 text-emerald-950 hover:text-white ring-1 ring-emerald-300/60"
-                            : "bg-white hover:bg-emerald-600 border-slate-200 hover:border-emerald-600 text-slate-700 hover:text-white"
-                        }`}
+                        className={`group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all text-left shadow-sm active:scale-95 ${isProfPromo
+                          ? "bg-emerald-50 hover:bg-emerald-600 border-emerald-300 text-emerald-950 hover:text-white ring-1 ring-emerald-300/60"
+                          : "bg-white hover:bg-emerald-600 border-slate-200 hover:border-emerald-600 text-slate-700 hover:text-white"
+                          }`}
                         title={`Cliquer pour ajouter "${item.name}" en 1 clic`}
                       >
                         <ICONS.Plus className="w-3.5 h-3.5 text-emerald-600 group-hover:text-white transition-colors shrink-0" />
                         <span className="font-bold">{item.name}</span>
                         {item.promos.length > 0 && (
                           <span
-                            className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 transition-colors ${
-                              isProfPromo
-                                ? "bg-emerald-200 text-emerald-900 group-hover:bg-emerald-500 group-hover:text-white"
-                                : "bg-slate-100 text-slate-600 group-hover:bg-emerald-500 group-hover:text-white"
-                            }`}
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded shrink-0 transition-colors ${isProfPromo
+                              ? "bg-emerald-200 text-emerald-900 group-hover:bg-emerald-500 group-hover:text-white"
+                              : "bg-slate-100 text-slate-600 group-hover:bg-emerald-500 group-hover:text-white"
+                              }`}
                           >
                             {item.promos.join(", ")}
                           </span>
@@ -3215,15 +3404,16 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                     } else if (subTab === "proctors") {
                       await addNewProctor();
                     } else {
+                      const defaultRoomIds = promoDefaultRooms["FM6MD1"] || [];
                       const created = await createExamApi({
                         date: "",
                         time: "",
                         duration: 120,
                         promo: "FM6MD1",
                         subject: "",
-                        roomIds: [],
+                        roomIds: defaultRoomIds,
                       });
-                      setExams([...exams, adaptExam(created)]);
+                      setExams([adaptExam(created), ...exams]);
                     }
                     return;
                   }
@@ -3261,7 +3451,6 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   await addNewProctor();
                 else
                   setExams([
-                    ...exams,
                     {
                       id,
                       date: "",
@@ -3269,8 +3458,9 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                       duration: 120,
                       promo: "FM6MD1",
                       subject: "",
-                      roomIds: [],
+                      roomIds: promoDefaultRooms["FM6MD1"] || [],
                     },
+                    ...exams,
                   ]);
               })();
             }}
@@ -3293,22 +3483,20 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProfRankFilter("ALL")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  profRankFilter === "ALL"
-                    ? "bg-slate-800 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${profRankFilter === "ALL"
+                  ? "bg-slate-800 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
               >
                 Tous ({profs.length})
               </button>
               <button
                 type="button"
                 onClick={() => setProfRankFilter("Pr")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  profRankFilter === "Pr"
-                    ? "bg-purple-600 text-white shadow-sm"
-                    : "bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${profRankFilter === "Pr"
+                  ? "bg-purple-600 text-white shadow-sm"
+                  : "bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-purple-400"></span>
                 Professeurs (Pr) ({profs.filter((p) => p.rank === "Pr").length})
@@ -3316,11 +3504,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProfRankFilter("Dr")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  profRankFilter === "Dr"
-                    ? "bg-sky-600 text-white shadow-sm"
-                    : "bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${profRankFilter === "Dr"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-sky-400"></span>
                 Docteurs (Dr) ({profs.filter((p) => p.rank === "Dr").length})
@@ -3328,11 +3515,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProfRankFilter("RESP")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  profRankFilter === "RESP"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${profRankFilter === "RESP"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                 Resp. Promo ({profs.filter((p) => !!p.responsiblePromo).length})
@@ -3432,11 +3618,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                         onChange={(e) =>
                           updateProf(p.id, "rank", e.target.value as any)
                         }
-                        className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${
-                          p.rank === "Pr"
-                            ? "bg-purple-50 text-purple-700 border-purple-200"
-                            : "bg-sky-50 text-sky-700 border-sky-200"
-                        }`}
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${p.rank === "Pr"
+                          ? "bg-purple-50 text-purple-700 border-purple-200"
+                          : "bg-sky-50 text-sky-700 border-sky-200"
+                          }`}
                       >
                         <option value="Pr">Pr (Professeur)</option>
                         <option value="Dr">Dr (Docteur)</option>
@@ -3477,11 +3662,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                                   !(p.roomAlternation !== false),
                                 )
                               }
-                              className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[10px] font-bold transition-all border shadow-sm ${
-                                p.roomAlternation !== false
-                                  ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
-                                  : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
-                              }`}
+                              className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[10px] font-bold transition-all border shadow-sm ${p.roomAlternation !== false
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                                : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
+                                }`}
                               title={
                                 p.roomAlternation !== false
                                   ? "Croisement activé : alterne entre les différentes salles à chaque examen de la promo"
@@ -3490,11 +3674,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                             >
                               <span className="truncate">Croiser les salles :</span>
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
-                                  p.roomAlternation !== false
-                                    ? "bg-indigo-600 text-white"
-                                    : "bg-amber-500 text-white"
-                                }`}
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${p.roomAlternation !== false
+                                  ? "bg-indigo-600 text-white"
+                                  : "bg-amber-500 text-white"
+                                  }`}
                               >
                                 {p.roomAlternation !== false
                                   ? "Activé"
@@ -3594,11 +3777,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setResidentLevelFilter("ALL")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  residentLevelFilter === "ALL"
-                    ? "bg-slate-800 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${residentLevelFilter === "ALL"
+                  ? "bg-slate-800 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
               >
                 Tous ({residents.length})
               </button>
@@ -3623,11 +3805,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                     key={lvl}
                     type="button"
                     onClick={() => setResidentLevelFilter(lvl as any)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-                      residentLevelFilter === lvl
-                        ? activeColors[lvl]
-                        : colors[lvl]
-                    }`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${residentLevelFilter === lvl
+                      ? activeColors[lvl]
+                      : colors[lvl]
+                      }`}
                   >
                     R{lvl} ({count})
                   </button>
@@ -3735,15 +3916,14 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                             parseInt(e.target.value) as any,
                           )
                         }
-                        className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${
-                          r.level === 1
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : r.level === 2
-                              ? "bg-blue-50 text-blue-700 border-blue-200"
-                              : r.level === 3
-                                ? "bg-purple-50 text-purple-700 border-purple-200"
-                                : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${r.level === 1
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : r.level === 2
+                            ? "bg-blue-50 text-blue-700 border-blue-200"
+                            : r.level === 3
+                              ? "bg-purple-50 text-purple-700 border-purple-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
+                          }`}
                       >
                         {[1, 2, 3, 4].map((l) => (
                           <option key={l} value={l}>
@@ -3835,22 +4015,20 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setRoomStatusFilter("ALL")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  roomStatusFilter === "ALL"
-                    ? "bg-slate-800 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${roomStatusFilter === "ALL"
+                  ? "bg-slate-800 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
               >
                 Toutes ({rooms.length})
               </button>
               <button
                 type="button"
                 onClick={() => setRoomStatusFilter("ACTIVE")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  roomStatusFilter === "ACTIVE"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${roomStatusFilter === "ACTIVE"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                 Actives ({rooms.filter((r) => r.isActive !== false).length})
@@ -3858,11 +4036,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setRoomStatusFilter("INACTIVE")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  roomStatusFilter === "INACTIVE"
-                    ? "bg-slate-700 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-300"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${roomStatusFilter === "INACTIVE"
+                  ? "bg-slate-700 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-300"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-slate-400"></span>
                 Inactives ({rooms.filter((r) => r.isActive === false).length})
@@ -3920,9 +4097,8 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   return (
                     <tr
                       key={rm.id}
-                      className={`transition-colors hover:bg-slate-50/70 ${
-                        !isActive ? "bg-slate-50/50 opacity-70" : ""
-                      }`}
+                      className={`transition-colors hover:bg-slate-50/70 ${!isActive ? "bg-slate-50/50 opacity-70" : ""
+                        }`}
                     >
                       {/* Nom de la salle */}
                       <td className="px-5 py-3.5">
@@ -3945,11 +4121,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                             const newActive = !isActive;
                             updateRoom(rm.id, "isActive", newActive);
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-sm ${
-                            isActive
-                              ? "bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 hover:scale-105"
-                              : "bg-slate-200 text-slate-500 border border-slate-300 hover:bg-slate-300"
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-sm ${isActive
+                            ? "bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 hover:scale-105"
+                            : "bg-slate-200 text-slate-500 border border-slate-300 hover:bg-slate-300"
+                            }`}
                           title={
                             isActive
                               ? "Salle active (visible sur le planning). Cliquez pour désactiver."
@@ -3957,11 +4132,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                           }
                         >
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              isActive
-                                ? "bg-emerald-500 shadow-sm shadow-emerald-500/50"
-                                : "bg-slate-400"
-                            }`}
+                            className={`w-2 h-2 rounded-full ${isActive
+                              ? "bg-emerald-500 shadow-sm shadow-emerald-500/50"
+                              : "bg-slate-400"
+                              }`}
                           />
                           {isActive ? "Active" : "Inactive"}
                         </button>
@@ -4259,36 +4433,188 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
       {subTab === "exams" && (
         <div className="space-y-4">
           {/* Header Controls */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Examens programmés :
+                Examens :
               </span>
               <span className="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
                 {exams.length} épreuve(s)
               </span>
+
+              {/* Sélecteur de taille des titres d'épreuves */}
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 ml-1">
+                <span className="text-[10px] font-bold text-slate-500 px-1.5 uppercase">
+                  Titre :
+                </span>
+                {(
+                  [
+                    { key: "compact", label: "Compact" },
+                    { key: "normal", label: "Normal" },
+                    { key: "large", label: "Grand" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => handleChangeExamTitleSize(opt.key)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold transition-all ${examTitleSize === opt.key
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-white"
+                      }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Bouton afficher/masquer le panneau d'attribution en masse des salles */}
+              <button
+                type="button"
+                onClick={() => setShowPromoRoomsPanel((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1.5 ${showPromoRoomsPanel
+                  ? "bg-indigo-50 text-indigo-700 border-indigo-300"
+                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  }`}
+              >
+                <ICONS.MapPin className="w-3.5 h-3.5" />
+                Salles par Promo
+              </button>
             </div>
 
-            <div className="w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
               <input
                 type="text"
                 value={examSearch}
                 onChange={(e) => setExamSearch(e.target.value)}
                 placeholder="Rechercher matière, promo, date..."
-                className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 w-full sm:w-64 outline-none focus:border-indigo-500"
+                className="text-xs border border-slate-200 rounded-lg px-3 py-1.5 flex-1 lg:w-56 outline-none focus:border-indigo-500"
               />
+              <button
+                type="button"
+                disabled={exams.length === 0 || isDeletingAllExams}
+                onClick={handleDeleteAllExams}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 hover:bg-red-600 hover:text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-sm"
+                title="Supprimer toutes les épreuves de la liste"
+              >
+                <ICONS.Trash2 className="w-3.5 h-3.5" />
+                {isDeletingAllExams
+                  ? "Suppression..."
+                  : `Tout supprimer (${exams.length})`}
+              </button>
             </div>
           </div>
+
+          {/* Panneau d'attribution en masse des salles par Promotion (et défaut pour l'import Excel) */}
+          {showPromoRoomsPanel && (
+            <div className="bg-white rounded-xl border border-indigo-200 shadow-sm p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div>
+                  <h4 className="text-xs font-black text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
+                    <ICONS.MapPin className="w-4 h-4 text-indigo-600" />
+                    Attribution en masse des salles par Promotion (appliquée aussi à l&apos;import Excel)
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Sélectionnez les salles pour chaque année (ex. Amphi 1 + Amphi 2 pour FM6MD1) : elles s&apos;appliquent automatiquement à tous les examens extraits d&apos;Excel et en 1 clic sur le planning actuel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isApplyingPromoRooms}
+                  onClick={() => applyDefaultRoomsToPromo("ALL")}
+                  className="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all disabled:opacity-50"
+                >
+                  {isApplyingPromoRooms
+                    ? "Application..."
+                    : "Appliquer à toutes les promos"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2.5">
+                {PROMOS.map((promo, idx) => {
+                  const selectedIds = promoDefaultRooms[promo] || [];
+                  const promoExamCount = exams.filter(
+                    (ex) => ex.promo === promo,
+                  ).length;
+                  const activeRoomsList = rooms.filter(
+                    (r) => r.isActive !== false,
+                  );
+                  const roomsPool =
+                    activeRoomsList.length > 0 ? activeRoomsList : rooms;
+
+                  return (
+                    <div
+                      key={promo}
+                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 flex flex-col justify-between gap-2"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded border ${PROMO_COLORS[promo]}`}
+                        >
+                          {promo} ({idx + 1}
+                          {idx === 0 ? "ère" : "ème"} A.)
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">
+                          {promoExamCount} ép.
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {roomsPool.map((room) => {
+                          const isSelected = selectedIds.includes(room.id);
+                          return (
+                            <button
+                              key={room.id}
+                              type="button"
+                              onClick={() =>
+                                togglePromoDefaultRoom(promo, room.id)
+                              }
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-all ${isSelected
+                                ? "bg-indigo-600 text-white border-indigo-700 shadow-sm"
+                                : "bg-white text-slate-500 border-slate-200 hover:border-indigo-300"
+                                }`}
+                            >
+                              {room.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          isApplyingPromoRooms || selectedIds.length === 0
+                        }
+                        onClick={() => applyDefaultRoomsToPromo(promo)}
+                        className="w-full py-1 rounded-md text-[10px] font-bold bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Appliquer à {promo} ({promoExamCount})
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Table */}
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="px-6 py-4">Épreuve / Promo</th>
-                  <th className="px-6 py-4 min-w-[320px]">Planification (Date &amp; Heures)</th>
-                  <th className="px-6 py-4">Salles attribuées</th>
-                  <th className="px-6 py-4 text-right">Actions</th>
+                  <th
+                    className={`px-4 py-3 ${examTitleSize === "compact"
+                      ? "w-[250px]"
+                      : examTitleSize === "normal"
+                        ? "w-[320px]"
+                        : "w-[400px]"
+                      }`}
+                  >
+                    Épreuve / Promo
+                  </th>
+                  <th className="px-4 py-3 min-w-[320px]">Planification (Date &amp; Heures)</th>
+                  <th className="px-4 py-3">Salles attribuées</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -4297,11 +4623,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   return (
                     <tr
                       key={e.id}
-                      className={`transition-colors hover:bg-slate-50/70 ${
-                        hasConflict ? "bg-red-50/60" : ""
-                      }`}
+                      className={`transition-colors hover:bg-slate-50/70 ${hasConflict ? "bg-red-50/60" : ""
+                        }`}
                     >
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-3 align-top">
                         <select
                           className={`text-[10px] font-black border rounded px-2 py-0.5 mb-1.5 block cursor-pointer ${PROMO_COLORS[e.promo]}`}
                           value={e.promo}
@@ -4315,8 +4640,14 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                             </option>
                           ))}
                         </select>
-                        <input
-                          className="bg-transparent font-black outline-none w-full text-indigo-950 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded px-1.5 py-0.5"
+                        <textarea
+                          rows={examTitleSize === "compact" ? 2 : 2}
+                          className={`bg-transparent outline-none w-full text-indigo-950 focus:bg-white focus:ring-1 focus:ring-indigo-500 rounded px-1.5 py-0.5 resize-y ${examTitleSize === "compact"
+                            ? "text-[11px] font-semibold leading-tight max-w-[235px]"
+                            : examTitleSize === "normal"
+                              ? "text-xs font-bold leading-snug max-w-[305px]"
+                              : "text-sm font-black leading-normal max-w-[385px]"
+                            }`}
                           value={e.subject}
                           onChange={(ev) =>
                             updateExam(e.id, "subject", ev.target.value)
@@ -4413,11 +4744,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                               key={room.id}
                               type="button"
                               onClick={() => toggleRoomInExam(e.id, room.id)}
-                              className={`px-2 py-1 rounded text-[10px] font-bold border transition-all ${
-                                e.roomIds?.includes(room.id)
-                                  ? "bg-indigo-600 text-white border-indigo-700 shadow-sm"
-                                  : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
-                              }`}
+                              className={`px-2 py-1 rounded text-[10px] font-bold border transition-all ${e.roomIds?.includes(room.id)
+                                ? "bg-indigo-600 text-white border-indigo-700 shadow-sm"
+                                : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
+                                }`}
                             >
                               {room.name}
                             </button>
@@ -4486,22 +4816,20 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProctorCategoryFilter("ALL")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  proctorCategoryFilter === "ALL"
-                    ? "bg-slate-800 text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${proctorCategoryFilter === "ALL"
+                  ? "bg-slate-800 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
               >
                 Tous ({proctors.length})
               </button>
               <button
                 type="button"
                 onClick={() => setProctorCategoryFilter("Administration")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  proctorCategoryFilter === "Administration"
-                    ? "bg-sky-600 text-white shadow-sm"
-                    : "bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${proctorCategoryFilter === "Administration"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-sky-400"></span>
                 Administration (
@@ -4511,11 +4839,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProctorCategoryFilter("IT")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  proctorCategoryFilter === "IT"
-                    ? "bg-purple-600 text-white shadow-sm"
-                    : "bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${proctorCategoryFilter === "IT"
+                  ? "bg-purple-600 text-white shadow-sm"
+                  : "bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-purple-400"></span>
                 IT / EVALBOX (
@@ -4525,11 +4852,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProctorCategoryFilter("Responsables de Zones")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  proctorCategoryFilter === "Responsables de Zones"
-                    ? "bg-amber-600 text-white shadow-sm"
-                    : "bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${proctorCategoryFilter === "Responsables de Zones"
+                  ? "bg-amber-600 text-white shadow-sm"
+                  : "bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-amber-400"></span>
                 Resp. de Zones (
@@ -4539,11 +4865,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProctorCategoryFilter("Administration & Resp. de Zones")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  proctorCategoryFilter === "Administration & Resp. de Zones"
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${proctorCategoryFilter === "Administration & Resp. de Zones"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
+                  }`}
               >
                 <span className="w-2 h-2 rounded-full bg-indigo-400"></span>
                 Double Rôle (ADM+ZONE) (
@@ -4551,6 +4876,24 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   proctors.filter((p) => {
                     const s = p.specialty || "";
                     return s.includes("Administration") && s.includes("Zones");
+                  }).length
+                }
+                )
+              </button>
+              <button
+                type="button"
+                onClick={() => setProctorCategoryFilter("Administration & IT")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${proctorCategoryFilter === "Administration & IT"
+                  ? "bg-teal-600 text-white shadow-sm"
+                  : "bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200"
+                  }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-teal-400"></span>
+                Double Rôle (ADM+IT) (
+                {
+                  proctors.filter((p) => {
+                    const s = p.specialty || "";
+                    return s.includes("Administration") && s.includes("IT");
                   }).length
                 }
                 )
@@ -4597,16 +4940,18 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                   const isActive =
                     p.is_active === 1 || (p.is_active as any) === true;
                   const currentCat = p.specialty || "Administration";
-                  const isDual =
+                  const isDualZone =
                     currentCat.includes("Administration") &&
                     currentCat.includes("Zones");
+                  const isDualIt =
+                    currentCat.includes("Administration") &&
+                    currentCat.includes("IT");
 
                   return (
                     <tr
                       key={p.id}
-                      className={`transition-colors hover:bg-slate-50/70 ${
-                        !isActive ? "bg-slate-50/50 opacity-70" : ""
-                      }`}
+                      className={`transition-colors hover:bg-slate-50/70 ${!isActive ? "bg-slate-50/50 opacity-70" : ""
+                        }`}
                     >
                       <td className="px-6 py-3.5">
                         <input
@@ -4642,15 +4987,16 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                               specialty: newCat,
                             });
                           }}
-                          className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${
-                            isDual
-                              ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                          className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border outline-none cursor-pointer shadow-sm transition-all ${isDualZone
+                            ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                            : isDualIt
+                              ? "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100"
                               : currentCat === "IT"
                                 ? "bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100"
                                 : currentCat === "Responsables de Zones"
                                   ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
                                   : "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100"
-                          }`}
+                            }`}
                         >
                           <option value="Administration">
                             Administration (Support ADM)
@@ -4661,6 +5007,9 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                           </option>
                           <option value="Administration & Resp. de Zones">
                             Administration &amp; Resp. de Zones (Double Rôle)
+                          </option>
+                          <option value="Administration & IT">
+                            Administration &amp; IT (Double Rôle)
                           </option>
                         </select>
                       </td>
@@ -4680,11 +5029,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                               is_active: newActive,
                             });
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-sm ${
-                            isActive
-                              ? "bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 hover:scale-105"
-                              : "bg-slate-200 text-slate-500 border border-slate-300 hover:bg-slate-300"
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all shadow-sm ${isActive
+                            ? "bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 hover:scale-105"
+                            : "bg-slate-200 text-slate-500 border border-slate-300 hover:bg-slate-300"
+                            }`}
                           title={
                             isActive
                               ? "Cliquez pour désactiver ce surveillant"
@@ -4692,11 +5040,10 @@ const ConfigTab: React.FC<ConfigTabProps> = ({
                           }
                         >
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              isActive
-                                ? "bg-emerald-500 shadow-sm shadow-emerald-500/50"
-                                : "bg-slate-400"
-                            }`}
+                            className={`w-2 h-2 rounded-full ${isActive
+                              ? "bg-emerald-500 shadow-sm shadow-emerald-500/50"
+                              : "bg-slate-400"
+                              }`}
                           />
                           {isActive ? "Actif" : "Inactif"}
                         </button>
