@@ -4,6 +4,7 @@ import {
   Professor,
   Resident,
   Room,
+  Proctor,
   ConfigChangeLog,
 } from "../types";
 import {
@@ -11,12 +12,14 @@ import {
   deleteHistoryRecordApi,
   fetchConfigChangesApi,
 } from "../utils/apiIntegration";
+import { partitionAssignedProctors } from "../services/schedulerService";
 import { ICONS } from "../constants";
 
 interface HistoryTabProps {
   profs: Professor[];
   residents: Resident[];
   rooms: Room[];
+  proctors?: Proctor[];
   onViewArchive?: (record: HistoryRecord) => void;
 }
 
@@ -24,6 +27,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   profs,
   residents,
   rooms,
+  proctors = [],
   onViewArchive,
 }) => {
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
@@ -65,70 +69,37 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
     }
   };
 
-  const exportRecordToExcel = (record: HistoryRecord) => {
-    // Exact same format as PlanningTab export
-    let tableContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta charset="utf-8">
-        <style>
-          body { font-family: Arial, sans-serif; }
-          table { border-collapse: collapse; width: 100%; }
-          th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-          th { background-color: #4CAF50; color: white; }
-          .centered { text-align: center; }
-        </style>
-      </head>
-      <body>
-        <h2>${record.period_name}</h2>
-        <p>Date d'archive: ${new Date(record.date_saved).toLocaleString("fr-FR")}</p>
-         <table>
-           <thead>
-             <tr>
-               <th>Date</th>
-               <th>Heure Début</th>
-               <th>Heure Fin</th>
-               <th>Durée</th>
-               <th>Promo</th>
-               <th>Épreuve</th>
-               <th>Salle</th>
-               <th>Enseignants (Surveillants)</th>
-               <th>Résidents (Surveillants)</th>
-             </tr>
-           </thead>
-           <tbody>
-     `;
+  const buildArchiveExportRows = (record: HistoryRecord) => {
+    const sortedExams = [...(record.exams_snapshot || [])]
+      .filter((e) => e.date && e.time)
+      .sort(
+        (a, b) =>
+          new Date(`${a.date}T${a.time}`).getTime() -
+          new Date(`${b.date}T${b.time}`).getTime(),
+      );
 
-     const sortedExams = [...record.exams_snapshot]
-       .filter((e) => e.date && e.time)
-       .sort(
-         (a, b) =>
-           new Date(`${a.date}T${a.time}`).getTime() -
-           new Date(`${b.date}T${b.time}`).getTime(),
-       );
+    const getEndTime = (time: string, duration: number) => {
+      const [hours, minutes] = time.split(":").map(Number);
+      const totalMinutes = hours * 60 + minutes + duration;
+      const endHours = Math.floor(totalMinutes / 60);
+      const endMinutes = totalMinutes % 60;
+      return `${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}`;
+    };
 
-     // Fonction pour calculer l'heure de fin
-     const getEndTime = (time: string, duration: number) => {
-       const [hours, minutes] = time.split(":").map(Number);
-       const totalMinutes = hours * 60 + minutes + duration;
-       const endHours = Math.floor(totalMinutes / 60);
-       const endMinutes = totalMinutes % 60;
-       return `${String(endHours).padStart(2, "0")}:${String(endMinutes).padStart(2, "0")}`;
-     };
+    const rows: any[] = [];
 
-     sortedExams.forEach((exam) => {
-       const examRooms = exam.roomIds || [];
-       const endTime = getEndTime(exam.time, exam.duration);
+    sortedExams.forEach((exam) => {
+      const examRooms = exam.roomIds || [];
+      const endTime = getEndTime(exam.time, exam.duration);
 
       examRooms.forEach((roomId) => {
         const room = rooms.find((r) => r.id === roomId);
         if (!room) return;
 
-        const assignment = record.assignments_snapshot.find(
+        const assignment = (record.assignments_snapshot || []).find(
           (a) => a.examId === exam.id && a.roomId === roomId,
         );
 
-        // Same logic as PlanningTab for professors
         const assignedProfs =
           (assignment?.profIds ?? [])
             .map((id) => profs.find((p) => p.id === id))
@@ -140,60 +111,122 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                 .trim();
               const rank = (p?.rank || "").toString().replace(/\.$/, "");
               const display = rank ? `${rank} ${cleanName}` : cleanName;
-              const promoDigit = (exam.promo || "").match(/\d+$/)?.[0] || (exam.promo || "").replace(/\D/g, "").slice(-1) || exam.promo || "";
-              const respTag = p?.responsiblePromo === exam.promo ? ` (Resp ${promoDigit})` : "";
+              const promoDigit =
+                (exam.promo || "").match(/\d+$/)?.[0] ||
+                (exam.promo || "").replace(/\D/g, "").slice(-1) ||
+                exam.promo ||
+                "";
+              const respTag =
+                p?.responsiblePromo === exam.promo ? ` (Resp ${promoDigit})` : "";
               return `${display}${respTag}`;
             })
             .join(", ") || "";
 
-          // Same logic as PlanningTab for residents
-          const assignedResidents =
-            (assignment?.residentIds ?? [])
-              .map((id) => residents.find((r) => r.id === id))
-              .filter(Boolean)
-              .map((r) => {
-                const rawName = r?.name || "";
-                // Ajouter "Dr." uniquement si pas déjà présent
-                if (/^(Dr\.?|Doctor)\s+/i.test(rawName)) {
-                  return rawName;
-                }
-                return `Dr. ${rawName}`;
-              })
-              .join(", ") || "";
+        const assignedResidents =
+          (assignment?.residentIds ?? [])
+            .map((id) => residents.find((r) => r.id === id))
+            .filter(Boolean)
+            .map((r) => {
+              const rawName = r?.name || "";
+              if (/^(Dr\.?|Doctor)\s+/i.test(rawName)) {
+                return rawName;
+              }
+              return `Dr. ${rawName}`;
+            })
+            .join(", ") || "";
 
-          const bgColor = "#ffffff";
+        const assignedProctorObjs = (assignment?.proctorIds ?? [])
+          .map((id) => proctors.find((p) => p.id === id))
+          .filter(Boolean) as Proctor[];
 
-          tableContent += `
-            <tr>
-              <td class="centered">${exam.date}</td>
-              <td class="centered">${exam.time}</td>
-              <td class="centered">${endTime}</td>
-              <td class="centered">${Math.floor(exam.duration / 60)}h${String(exam.duration % 60).padStart(2, "0")}</td>
-              <td class="centered" style="font-weight: bold; background-color: ${bgColor}">${exam.promo}</td>
-              <td style="font-weight: bold; background-color: ${bgColor}">${exam.subject}</td>
-              <td class="centered" style="color: #dc2626; font-weight: bold;">${room.name}</td>
-              <td>${assignedProfs}</td>
-              <td>${assignedResidents}</td>
-            </tr>
-          `;
+        const { adm: admProctors, it: itProctors, zone: zoneProctors } =
+          partitionAssignedProctors(assignedProctorObjs, room);
+
+        rows.push({
+          date: exam.date,
+          time: exam.time,
+          endTime,
+          promo: exam.promo,
+          subject: exam.subject,
+          room: room.name,
+          profs: assignedProfs,
+          residents: assignedResidents,
+          adm: admProctors.map((p) => p.name).join(", "),
+          it: itProctors.map((p) => p.name).join(", "),
+          zone: zoneProctors.map((p) => p.name).join(", "),
+        });
       });
     });
 
-    tableContent += `
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
+    return rows;
+  };
 
-    const blob = new Blob([tableContent], { type: "application/vnd.ms-excel" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Archive_${record.period_name}_${new Date(record.date_saved).toISOString().split("T")[0]}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const exportRecordToExcel = async (record: HistoryRecord) => {
+    const rows = buildArchiveExportRows(record);
+    const title =
+      (record.period_name || "").trim() ||
+      "Planning des surveillances pour les Examens Partiels";
+    const safeName = title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+    const datePart = new Date(record.date_saved).toISOString().split("T")[0];
+
+    try {
+      const response = await fetch("/api/exams/export-xlsx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows, title }),
+      });
+
+      if (!response.ok) throw new Error("Erreur export Excel (.xlsx)");
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Archive_${safeName}_${datePart}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Erreur lors de l'export Excel de l'archive :", err);
+      alert(
+        "Erreur lors de la génération du fichier Excel (.xlsx). Vérifiez que le serveur backend est actif.",
+      );
+    }
+  };
+
+  const exportRecordToMacroXlsm = async (record: HistoryRecord) => {
+    const rows = buildArchiveExportRows(record);
+    const title =
+      (record.period_name || "").trim() ||
+      "Planning des surveillances pour les Examens Partiels";
+    const safeName = title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+    const datePart = new Date(record.date_saved).toISOString().split("T")[0];
+
+    try {
+      const response = await fetch("/api/exams/export-macro-xlsm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows, title }),
+      });
+
+      if (!response.ok) throw new Error("Erreur export Macro (.xlsm)");
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Archive_Macro_${safeName}_${datePart}.xlsm`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Erreur lors de l'export Macro de l'archive :", err);
+      alert(
+        "Erreur lors de la génération du fichier Macro (.xlsm). Vérifiez que le serveur backend est actif.",
+      );
+    }
   };
 
   if (isLoading) {
@@ -266,10 +299,18 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                       )}
                       <button
                         onClick={() => exportRecordToExcel(record)}
-                        className="flex items-center gap-1.5 p-2 bg-green-50 text-green-700 hover:bg-green-100 rounded-lg text-xs font-bold transition-colors border border-green-200"
-                        title="Exporter vers Excel"
+                        className="flex items-center gap-1.5 px-2.5 py-2 bg-green-50 text-green-700 hover:bg-green-100 rounded-lg text-xs font-bold transition-colors border border-green-200"
+                        title="Exporter vers Excel (.xlsx) avec le design officiel"
                       >
                         <ICONS.Download className="w-4 h-4" /> Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportRecordToMacroXlsm(record)}
+                        className="flex items-center gap-1.5 px-2.5 py-2 bg-purple-50 text-purple-700 hover:bg-purple-100 rounded-lg text-xs font-bold transition-colors border border-purple-200"
+                        title="Exporter au format Modèle Macro (.xlsm)"
+                      >
+                        <ICONS.FileSpreadsheet className="w-4 h-4" /> Macro
                       </button>
                       <button
                         onClick={() => handleDelete(record.id)}

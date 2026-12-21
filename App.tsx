@@ -399,6 +399,7 @@ const App: React.FC = () => {
             profs={profs}
             residents={residents}
             rooms={rooms}
+            proctors={proctors}
             onViewArchive={(record) => {
               setPreviewArchive(record);
               setActiveTab("planning");
