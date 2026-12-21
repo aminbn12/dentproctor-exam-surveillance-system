@@ -24,8 +24,8 @@ if not exist "venv\" (
 REM Activer venv
 call "%~dp0venv\Scripts\activate.bat"
 
-REM Vérifier si requirements sont installés
-pip show fastapi > nul 2>&1
+REM Vérifier si toutes les dépendances clés sont installées
+python -c "import fastapi, uvicorn, sqlalchemy, openpyxl, PIL" > nul 2>&1
 if errorlevel 1 (
     echo 📦 Installation des dépendances...
     pip install -r requirements.txt

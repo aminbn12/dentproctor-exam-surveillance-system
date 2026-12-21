@@ -8,6 +8,7 @@ import {
   AppTab,
   UserSession,
   Proctor,
+  HistoryRecord,
 } from "./types";
 import {
   INITIAL_PROFESSORS,
@@ -48,6 +49,9 @@ const App: React.FC = () => {
     }
   });
   const [activeTab, setActiveTab] = useState<AppTab>("planning");
+  const [previewArchive, setPreviewArchive] = useState<HistoryRecord | null>(
+    null,
+  );
   const [isBackendAvailable, setIsBackendAvailable] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
@@ -379,15 +383,27 @@ const App: React.FC = () => {
             profs={profs}
             residents={residents}
             rooms={rooms}
-            exams={exams}
-            assignments={assignments}
+            exams={previewArchive ? previewArchive.exams_snapshot : exams}
+            assignments={
+              previewArchive ? previewArchive.assignments_snapshot : assignments
+            }
             setAssignments={setAssignments}
             proctors={proctors}
             setExams={setExams}
+            previewArchive={previewArchive}
+            onExitPreview={() => setPreviewArchive(null)}
           />
         )}
         {activeTab === "history" && (
-          <HistoryTab profs={profs} residents={residents} rooms={rooms} />
+          <HistoryTab
+            profs={profs}
+            residents={residents}
+            rooms={rooms}
+            onViewArchive={(record) => {
+              setPreviewArchive(record);
+              setActiveTab("planning");
+            }}
+          />
         )}
         {activeTab === "stats" && (
           <StatsTab

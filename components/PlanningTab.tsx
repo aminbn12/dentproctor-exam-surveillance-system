@@ -1,5 +1,5 @@
 import React, { useRef, useState, useMemo } from "react";
-import { Professor, Resident, Room, Exam, Assignment, Proctor } from "../types";
+import { Professor, Resident, Room, Exam, Assignment, Proctor, HistoryRecord } from "../types";
 import { ICONS, PROMO_COLORS } from "../constants";
 import { ArrowUpDown, Filter } from "lucide-react";
 import {
@@ -31,6 +31,8 @@ interface PlanningTabProps {
   setAssignments: (a: Assignment[]) => void;
   proctors?: Proctor[];
   setExams?: (e: Exam[]) => void;
+  previewArchive?: HistoryRecord | null;
+  onExitPreview?: () => void;
 }
 
 const isAbsentForExamSlot = (
@@ -65,10 +67,17 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
   setAssignments,
   proctors = [],
   setExams,
+  previewArchive = null,
+  onExitPreview,
 }) => {
+  const isArchivePreview = Boolean(previewArchive);
   const excelInputRef = useRef<HTMLInputElement>(null);
-  // Filtrer les salles actives pour l'affichage et l'auto-suggestion
-  const activeRooms = rooms.filter((r) => r.isActive !== false);
+  // Filtrer les salles actives (et en mode visualisation d'archive, inclure toute salle utilisée par l'archive)
+  const activeRooms = rooms.filter(
+    (r) =>
+      r.isActive !== false ||
+      (isArchivePreview && exams.some((e) => (e.roomIds || []).includes(r.id))),
+  );
 
   // États pour le tri et le filtrage dynamique
   const [sortBy, setSortBy] = useState<"date" | "promo" | "subject">("date");
@@ -489,7 +498,9 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
   const handleExportExcel = async () => {
     const rows = buildExportRows();
     const currentTitle =
-      planningTitle.trim() ||
+      (isArchivePreview && previewArchive?.period_name
+        ? previewArchive.period_name
+        : planningTitle.trim()) ||
       "Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026";
 
     try {
@@ -529,7 +540,9 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
         body: JSON.stringify({
           rows,
           title:
-            planningTitle.trim() ||
+            (isArchivePreview && previewArchive?.period_name
+              ? previewArchive.period_name
+              : planningTitle.trim()) ||
             "Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026",
         }),
       });
@@ -558,17 +571,57 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {isArchivePreview && previewArchive && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-amber-500 text-white shrink-0 shadow-xs">
+              <ICONS.Eye className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-md">
+                  Visualisation d&apos;Archive (Lecture seule)
+                </span>
+                <span className="text-xs font-bold text-amber-800">
+                  Sauvegardée le{" "}
+                  {new Date(previewArchive.date_saved).toLocaleString("fr-FR")}
+                </span>
+              </div>
+              <h3 className="text-base font-black text-amber-950 mt-0.5">
+                {previewArchive.period_name}
+              </h3>
+              <p className="text-xs text-amber-800/90">
+                Votre planning actuel reste intact. Vous pouvez filtrer, consulter ou exporter cette archive vers Excel (.xlsx / .xlsm).
+              </p>
+            </div>
+          </div>
+          {onExitPreview && (
+            <button
+              type="button"
+              onClick={onExitPreview}
+              className="shrink-0 flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-md transition-all active:scale-95"
+            >
+              ← Retour au planning actuel
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-800 tracking-tight uppercase tracking-tighter">
-            Planning Intelligent
+            {isArchivePreview
+              ? `Archive — ${previewArchive?.period_name}`
+              : "Planning Intelligent"}
           </h2>
           <p className="text-slate-500 text-sm italic">
-            Application automatique des règles de mixité et d'expérience.
+            {isArchivePreview
+              ? "Consultation en lecture seule de l'archive sélectionnée depuis l'Historique."
+              : "Application automatique des règles de mixité et d'expérience."}
           </p>
         </div>
         <div className="flex gap-2 sm:gap-3 flex-wrap justify-end">
-          {setExams && (
+          {!isArchivePreview && setExams && (
             <>
               <button
                 onClick={() => downloadExamTemplate()}
@@ -593,26 +646,30 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
               />
             </>
           )}
-          <button
-            onClick={handleClearAll}
-            title="Effacer la grille actuelle"
-            className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-700 px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-all"
-          >
-            Vider
-          </button>
-          <button
-            onClick={handleArchive}
-            title="Sauvegarder dans l'historique et vider la grille"
-            className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-all"
-          >
-            <ICONS.Calendar className="w-4 h-4" /> Archiver
-          </button>
-          <button
-            onClick={() => handleAutoFill()}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-md transition-all active:scale-95"
-          >
-            <ICONS.Sparkles className="w-4 h-4" /> Suggestion Auto
-          </button>
+          {!isArchivePreview && (
+            <>
+              <button
+                onClick={handleClearAll}
+                title="Effacer la grille actuelle"
+                className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-700 px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-all"
+              >
+                Vider
+              </button>
+              <button
+                onClick={handleArchive}
+                title="Sauvegarder dans l'historique et vider la grille"
+                className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-all"
+              >
+                <ICONS.Calendar className="w-4 h-4" /> Archiver
+              </button>
+              <button
+                onClick={() => handleAutoFill()}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-md transition-all active:scale-95"
+              >
+                <ICONS.Sparkles className="w-4 h-4" /> Suggestion Auto
+              </button>
+            </>
+          )}
           <button
             onClick={handleExportExcel}
             title="Exporter les données actuelles au format Excel (Feuil1 compatible macro)"
@@ -652,8 +709,15 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
             <div className="relative">
               <input
                 type="text"
-                value={planningTitle}
-                onChange={(e) => handleTitleChange(e.target.value)}
+                value={
+                  isArchivePreview && previewArchive?.period_name
+                    ? previewArchive.period_name
+                    : planningTitle
+                }
+                readOnly={isArchivePreview}
+                onChange={(e) => {
+                  if (!isArchivePreview) handleTitleChange(e.target.value);
+                }}
                 placeholder="Planning des surveillances pour les Examens Partiels du deuxième semestre 2025-2026"
                 className="w-full text-center font-black text-slate-800 text-sm sm:text-base bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 rounded-xl px-4 py-2.5 transition-all outline-none shadow-inner"
               />
@@ -1024,52 +1088,56 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                                     <span className="truncate flex-1">
                                       {p?.rank}. {p?.name}
                                     </span>
-                                    <button
-                                      onClick={() => {
-                                        if (
-                                          window.confirm(`Retirer ${p?.name} ?`)
-                                        )
-                                          updateAssignment(
-                                            exam.id,
-                                            room.id,
-                                            "prof",
-                                            asgn.profIds.filter(
-                                              (id) => id !== pid,
-                                            ),
-                                          );
-                                      }}
-                                      className="ml-1 opacity-60 hover:opacity-100 font-bold"
-                                    >
-                                      &times;
-                                    </button>
+                                    {!isArchivePreview && (
+                                      <button
+                                        onClick={() => {
+                                          if (
+                                            window.confirm(`Retirer ${p?.name} ?`)
+                                          )
+                                            updateAssignment(
+                                              exam.id,
+                                              room.id,
+                                              "prof",
+                                              asgn.profIds.filter(
+                                                (id) => id !== pid,
+                                              ),
+                                            );
+                                        }}
+                                        className="ml-1 opacity-60 hover:opacity-100 font-bold"
+                                      >
+                                        &times;
+                                      </button>
+                                    )}
                                   </span>
                                 );
                               })}
                             </div>
-                            <select
-                              className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
-                              onChange={(e) =>
-                                e.target.value &&
-                                updateAssignment(exam.id, room.id, "prof", [
-                                  ...(asgn?.profIds || []),
-                                  e.target.value,
-                                ])
-                              }
-                              value=""
-                              disabled={
-                                (asgn?.profIds.length || 0) >= room.profCapacity
-                              }
-                            >
-                              <option value="">+ Affecter PR/DR</option>
-                              {availableProfs.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.rank}. {p.name}{" "}
-                                  {p.responsiblePromo === exam.promo
-                                    ? "(Responsable)"
-                                    : ""}
-                                </option>
-                              ))}
-                            </select>
+                            {!isArchivePreview && (
+                              <select
+                                className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
+                                onChange={(e) =>
+                                  e.target.value &&
+                                  updateAssignment(exam.id, room.id, "prof", [
+                                    ...(asgn?.profIds || []),
+                                    e.target.value,
+                                  ])
+                                }
+                                value=""
+                                disabled={
+                                  (asgn?.profIds.length || 0) >= room.profCapacity
+                                }
+                              >
+                                <option value="">+ Affecter PR/DR</option>
+                                {availableProfs.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.rank}. {p.name}{" "}
+                                    {p.responsiblePromo === exam.promo
+                                      ? "(Responsable)"
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </div>
 
                           <div>
@@ -1101,52 +1169,56 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                                     <span className="text-[8px] opacity-70 shrink-0">
                                       ({r?.specialty.substring(0, 4)}.)
                                     </span>
-                                    <button
-                                      onClick={() => {
-                                        if (
-                                          window.confirm(
-                                            `Retirer le résident ${r?.name} ?`,
+                                    {!isArchivePreview && (
+                                      <button
+                                        onClick={() => {
+                                          if (
+                                            window.confirm(
+                                              `Retirer le résident ${r?.name} ?`,
+                                            )
                                           )
-                                        )
-                                          updateAssignment(
-                                            exam.id,
-                                            room.id,
-                                            "resident",
-                                            asgn.residentIds.filter(
-                                              (id) => id !== rid,
-                                            ),
-                                          );
-                                      }}
-                                      className="ml-1 opacity-60 hover:opacity-100 font-bold"
-                                    >
-                                      &times;
-                                    </button>
+                                            updateAssignment(
+                                              exam.id,
+                                              room.id,
+                                              "resident",
+                                              asgn.residentIds.filter(
+                                                (id) => id !== rid,
+                                              ),
+                                            );
+                                        }}
+                                        className="ml-1 opacity-60 hover:opacity-100 font-bold"
+                                      >
+                                        &times;
+                                      </button>
+                                    )}
                                   </span>
                                 );
                               })}
                             </div>
-                            <select
-                              className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
-                              onChange={(e) =>
-                                e.target.value &&
-                                updateAssignment(exam.id, room.id, "resident", [
-                                  ...(asgn?.residentIds || []),
-                                  e.target.value,
-                                ])
-                              }
-                              value=""
-                              disabled={
-                                (asgn?.residentIds.length || 0) >=
-                                room.residentCapacity
-                              }
-                            >
-                              <option value="">+ Affecter Résident</option>
-                              {availableResidents.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  R{r.level} - {r.name} ({r.specialty})
-                                </option>
-                              ))}
-                            </select>
+                            {!isArchivePreview && (
+                              <select
+                                className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
+                                onChange={(e) =>
+                                  e.target.value &&
+                                  updateAssignment(exam.id, room.id, "resident", [
+                                    ...(asgn?.residentIds || []),
+                                    e.target.value,
+                                  ])
+                                }
+                                value=""
+                                disabled={
+                                  (asgn?.residentIds.length || 0) >=
+                                  room.residentCapacity
+                                }
+                              >
+                                <option value="">+ Affecter Résident</option>
+                                {availableResidents.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    R{r.level} - {r.name} ({r.specialty})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </div>
 
                           {/* Administration / Surveillants section */}
@@ -1248,74 +1320,78 @@ const PlanningTab: React.FC<PlanningTabProps> = ({
                                         <span className="truncate flex-1 font-semibold">
                                           {p?.name}
                                         </span>
-                                        <button
-                                          onClick={() => {
-                                            if (
-                                              window.confirm(
-                                                `Retirer ${p?.name} ?`,
+                                        {!isArchivePreview && (
+                                          <button
+                                            onClick={() => {
+                                              if (
+                                                window.confirm(
+                                                  `Retirer ${p?.name} ?`,
+                                                )
                                               )
-                                            )
-                                              updateAssignment(
-                                                exam.id,
-                                                room.id,
-                                                "proctor",
-                                                (asgn.proctorIds || []).filter(
-                                                  (id) => id !== pid,
-                                                ),
-                                              );
-                                          }}
-                                          className="ml-1 opacity-60 hover:opacity-100 font-bold"
-                                        >
-                                          &times;
-                                        </button>
+                                                updateAssignment(
+                                                  exam.id,
+                                                  room.id,
+                                                  "proctor",
+                                                  (asgn.proctorIds || []).filter(
+                                                    (id) => id !== pid,
+                                                  ),
+                                                );
+                                            }}
+                                            className="ml-1 opacity-60 hover:opacity-100 font-bold"
+                                          >
+                                            &times;
+                                          </button>
+                                        )}
                                       </span>
                                     );
                                   })}
                                 </div>
-                                <select
-                                  className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
-                                  onChange={(e) =>
-                                    e.target.value &&
-                                    updateAssignment(
-                                      exam.id,
-                                      room.id,
-                                      "proctor",
-                                      [
-                                        ...(asgn?.proctorIds || []),
-                                        e.target.value,
-                                      ],
-                                    )
-                                  }
-                                  value=""
-                                  disabled={
-                                    (asgn?.proctorIds || []).length >= targetProctorCap
-                                  }
-                                >
-                                  <option value="">+ Affecter Surveillant / Support</option>
-                                  {availableProctors.map((p) => {
-                                    const cat = p.specialty || "Administration";
-                                    const isDualZone =
-                                      cat.includes("Administration") &&
-                                      cat.includes("Zones");
-                                    const isDualIt =
-                                      cat.includes("Administration") &&
-                                      cat.includes("IT");
-                                    const tag = isDualZone
-                                      ? "[ADM+ZONE]"
-                                      : isDualIt
-                                        ? "[ADM+IT]"
-                                        : cat === "IT"
-                                          ? "[IT]"
-                                          : cat === "Responsables de Zones"
-                                            ? "[Zone]"
-                                            : "[ADM]";
-                                    return (
-                                      <option key={p.id} value={p.id}>
-                                        {tag} {p.name}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
+                                {!isArchivePreview && (
+                                  <select
+                                    className="w-full text-[10px] p-1.5 border border-slate-200 rounded-md bg-white outline-none disabled:opacity-50"
+                                    onChange={(e) =>
+                                      e.target.value &&
+                                      updateAssignment(
+                                        exam.id,
+                                        room.id,
+                                        "proctor",
+                                        [
+                                          ...(asgn?.proctorIds || []),
+                                          e.target.value,
+                                        ],
+                                      )
+                                    }
+                                    value=""
+                                    disabled={
+                                      (asgn?.proctorIds || []).length >= targetProctorCap
+                                    }
+                                  >
+                                    <option value="">+ Affecter Surveillant / Support</option>
+                                    {availableProctors.map((p) => {
+                                      const cat = p.specialty || "Administration";
+                                      const isDualZone =
+                                        cat.includes("Administration") &&
+                                        cat.includes("Zones");
+                                      const isDualIt =
+                                        cat.includes("Administration") &&
+                                        cat.includes("IT");
+                                      const tag = isDualZone
+                                        ? "[ADM+ZONE]"
+                                        : isDualIt
+                                          ? "[ADM+IT]"
+                                          : cat === "IT"
+                                            ? "[IT]"
+                                            : cat === "Responsables de Zones"
+                                              ? "[Zone]"
+                                              : "[ADM]";
+                                      return (
+                                        <option key={p.id} value={p.id}>
+                                          {tag} {p.name}
+                                        </option>
+                                      );
+                                    })}
+                                  </select>
+                                )}
                               </div>
                             );
                           })()}

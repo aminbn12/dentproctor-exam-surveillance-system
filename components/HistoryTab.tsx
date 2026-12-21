@@ -17,9 +17,15 @@ interface HistoryTabProps {
   profs: Professor[];
   residents: Resident[];
   rooms: Room[];
+  onViewArchive?: (record: HistoryRecord) => void;
 }
 
-const HistoryTab: React.FC<HistoryTabProps> = ({ profs, residents, rooms }) => {
+const HistoryTab: React.FC<HistoryTabProps> = ({
+  profs,
+  residents,
+  rooms,
+  onViewArchive,
+}) => {
   const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
   const [configChanges, setConfigChanges] = useState<ConfigChangeLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -248,6 +254,16 @@ const HistoryTab: React.FC<HistoryTabProps> = ({ profs, residents, rooms }) => {
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
+                      {onViewArchive && (
+                        <button
+                          type="button"
+                          onClick={() => onViewArchive(record)}
+                          className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-lg text-xs font-bold transition-colors border border-indigo-200 shadow-xs"
+                          title="Afficher cette archive dans le Planning Global"
+                        >
+                          <ICONS.Eye className="w-4 h-4" /> Visualiser
+                        </button>
+                      )}
                       <button
                         onClick={() => exportRecordToExcel(record)}
                         className="flex items-center gap-1.5 p-2 bg-green-50 text-green-700 hover:bg-green-100 rounded-lg text-xs font-bold transition-colors border border-green-200"
