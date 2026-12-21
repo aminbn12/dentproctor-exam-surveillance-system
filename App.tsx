@@ -400,9 +400,9 @@ const App: React.FC = () => {
             residents={residents}
             rooms={rooms}
             proctors={proctors}
-            onViewArchive={(record) => {
+            onViewArchive={(record, targetTab = "planning") => {
               setPreviewArchive(record);
-              setActiveTab("planning");
+              setActiveTab(targetTab);
             }}
           />
         )}
@@ -411,7 +411,11 @@ const App: React.FC = () => {
             profs={profs}
             residents={residents}
             proctors={proctors}
-            assignments={assignments}
+            assignments={
+              previewArchive ? previewArchive.assignments_snapshot : assignments
+            }
+            previewArchive={previewArchive}
+            onExitPreview={() => setPreviewArchive(null)}
           />
         )}
         {activeTab === "my-planning" && (

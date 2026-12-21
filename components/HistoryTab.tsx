@@ -20,7 +20,7 @@ interface HistoryTabProps {
   residents: Resident[];
   rooms: Room[];
   proctors?: Proctor[];
-  onViewArchive?: (record: HistoryRecord) => void;
+  onViewArchive?: (record: HistoryRecord, targetTab?: "planning" | "stats") => void;
 }
 
 const HistoryTab: React.FC<HistoryTabProps> = ({
@@ -288,14 +288,24 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {onViewArchive && (
-                        <button
-                          type="button"
-                          onClick={() => onViewArchive(record)}
-                          className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-lg text-xs font-bold transition-colors border border-indigo-200 shadow-xs"
-                          title="Afficher cette archive dans le Planning Global"
-                        >
-                          <ICONS.Eye className="w-4 h-4" /> Visualiser
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onViewArchive(record, "planning")}
+                            className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-lg text-xs font-bold transition-colors border border-indigo-200 shadow-xs"
+                            title="Afficher cette archive dans le Planning Global"
+                          >
+                            <ICONS.Eye className="w-4 h-4" /> Visualiser
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onViewArchive(record, "stats")}
+                            className="flex items-center gap-1.5 px-2.5 py-2 bg-amber-50 text-amber-800 hover:bg-amber-500 hover:text-white rounded-lg text-xs font-bold transition-colors border border-amber-200 shadow-xs"
+                            title="Consulter l'équité (Enseignants, Résidents, Administration) de cette archive"
+                          >
+                            <ICONS.BarChart3 className="w-4 h-4" /> Équité
+                          </button>
+                        </>
                       )}
                       <button
                         onClick={() => exportRecordToExcel(record)}

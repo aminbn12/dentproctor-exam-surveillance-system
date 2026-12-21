@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Professor, Resident, Assignment, Proctor } from "../types";
+import { Professor, Resident, Assignment, Proctor, HistoryRecord } from "../types";
 import { ICONS } from "../constants";
 import { ShieldCheck } from "lucide-react";
 import { getShiftCounts } from "../services/schedulerService";
@@ -19,6 +19,8 @@ interface StatsTabProps {
   residents: Resident[];
   proctors?: Proctor[];
   assignments: Assignment[];
+  previewArchive?: HistoryRecord | null;
+  onExitPreview?: () => void;
 }
 
 const StatsTab: React.FC<StatsTabProps> = ({
@@ -26,6 +28,8 @@ const StatsTab: React.FC<StatsTabProps> = ({
   residents,
   proctors = [],
   assignments,
+  previewArchive = null,
+  onExitPreview,
 }) => {
   const shiftCounts = useMemo(
     () => getShiftCounts(assignments, profs, residents, proctors),
@@ -292,6 +296,42 @@ const StatsTab: React.FC<StatsTabProps> = ({
 
   return (
     <div className="space-y-12 pb-10">
+      {previewArchive && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-amber-500 text-white shrink-0 shadow-xs">
+              <ICONS.BarChart3 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-md">
+                  Équité d&apos;Archive (Visualisation)
+                </span>
+                <span className="text-xs font-bold text-amber-800">
+                  Sauvegardée le{" "}
+                  {new Date(previewArchive.date_saved).toLocaleString("fr-FR")}
+                </span>
+              </div>
+              <h3 className="text-base font-black text-amber-950 mt-0.5">
+                {previewArchive.period_name}
+              </h3>
+              <p className="text-xs text-amber-800/90">
+                Les statistiques ci-dessous reflètent uniquement cette archive (Enseignants, Résidents et Administration).
+              </p>
+            </div>
+          </div>
+          {onExitPreview && (
+            <button
+              type="button"
+              onClick={onExitPreview}
+              className="shrink-0 flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-md transition-all active:scale-95"
+            >
+              ← Retour au planning actuel
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-indigo-600 p-8 rounded-[2rem] shadow-xl text-white relative overflow-hidden">
           <ICONS.GraduationCap className="absolute -right-4 -bottom-4 w-32 h-32 opacity-10 rotate-12" />
